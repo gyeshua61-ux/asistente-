@@ -1,3 +1,4 @@
+
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const fs = require("fs");
@@ -30,39 +31,40 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.windows('Desktop') // Recomendado para evitar errores de plataforma
+        browser: Browsers.macOS("Chrome") // Evita bloqueos de WhatsApp
     });
+
+    // 🚨 AQUÍ ESTÁ LA SOLUCIÓN AL ERROR 428 🚨
+    // Esperamos 5 segundos para que el WebSocket se estabilice antes de pedir el código
+    if (!sock.authState.creds.registered) {
+        if (!PHONE_NUMBER) {
+            console.log("❌ ERROR: Falta la variable PHONE_NUMBER en Railway.");
+            process.exit(1);
+        }
+        
+        setTimeout(async () => {
+            try {
+                // Limpiamos el número por si tiene espacios o el símbolo +
+                let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
+                const code = await sock.requestPairingCode(cleanNumber);
+                console.log("=========================================");
+                console.log("TU CÓDIGO:", code);
+                console.log("=========================================");
+            } catch (error) {
+                console.log("Error al solicitar código:", error.message);
+            }
+        }, 5000); 
+    }
 
     sock.ev.on("creds.update", saveCreds);
 
-    sock.ev.on("connection.update", async (update) => {
+    sock.ev.on("connection.update", (update) => {
         const { connection, lastDisconnect } = update;
-
-        if (connection === "open") {
-            console.log("✅ Bot conectado");
-        }
-
         if (connection === "close") {
             const reconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             if (reconnect) startBot();
-        }
-
-        // 🚨 AQUÍ ESTÁ LA MAGIA: Pedimos el código justo cuando la conexión se abre
-        if (connection === 'open' && !sock.authState.creds.registered) {
-            if (!PHONE_NUMBER) {
-                console.log("❌ Falta la variable PHONE_NUMBER");
-                return;
-            }
-            setTimeout(async () => {
-                try {
-                    const code = await sock.requestPairingCode(PHONE_NUMBER);
-                    console.log("=========================================");
-                    console.log("TU CÓDIGO:", code);
-                    console.log("=========================================");
-                } catch (error) {
-                    console.log("Error al solicitar código:", error.message);
-                }
-            }, 2000); // Pequeña espera de 2 segundos para asegurar que todo esté listo
+        } else if (connection === "open") {
+            console.log("✅ Bot conectado a WhatsApp");
         }
     });
 
