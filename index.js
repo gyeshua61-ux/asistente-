@@ -33,6 +33,10 @@ async function startBot() {
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
         browser: Browsers.ubuntu("Chrome"),
+        // 🚨 ESTOS SON LOS PARÁMETROS QUE EVITAN QUE SE CORTE EN 2 SEGUNDOS
+        connectTimeoutMs: 60000, 
+        defaultQueryTimeoutMs: 60000,
+        keepAliveIntervalMs: 10000, 
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -41,11 +45,11 @@ async function startBot() {
         const { connection, lastDisconnect } = update;
 
         if (connection === "close") {
-            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
             
             if (shouldReconnect) {
-                console.log("⚠️ Conexión cerrada. Manteniendo la máquina virtual viva...");
-                // NO REINICIAMOS. Dejamos que la máquina siga viva esperando.
+                console.log(`⚠️ Conexión cerrada (Código: ${statusCode}). Manteniendo viva...`);
             } else {
                 console.log("✅ Sesión cerrada o bot ya vinculado.");
             }
@@ -75,11 +79,10 @@ async function startBot() {
                     setTimeout(() => {
                         if (!sock.authState.creds.registered) {
                             console.log("⏳ El tiempo de 112 segundos ha expirado. El código ya no es válido.");
-                            console.log("🛑 Si deseas intentar de nuevo, por favor dale a 'Redeploy' en Railway para generar uno nuevo.");
-                            // Apagamos el proceso para que no siga intentando ni haga spam
+                            console.log("🛑 Si deseas intentar de nuevo, dale a 'Redeploy' en Railway.");
                             process.exit(0); 
                         }
-                    }, 112000); // 112,000 milisegundos = 112 segundos
+                    }, 112000); 
 
                 } catch (error) {
                     console.log("❌ Error pidiendo código: " + error.message);
