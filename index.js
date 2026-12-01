@@ -5,7 +5,6 @@ const path = require("path");
 
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
 
-// Cargar todos los plugins de la carpeta
 const plugins = {};
 function cargarPlugins() {
     const dir = path.join(__dirname, "plugins");
@@ -15,7 +14,8 @@ function cargarPlugins() {
         try {
             delete require.cache[require.resolve(path.join(dir, file))];
             const plugin = require(path.join(dir, file));
-            if (plugin.command) plugins[file] = plugin;
+            // ESTA LÍNEA CAMBIÓ: Ahora carga todos los plugins, tengan o no comando
+            if (plugin) plugins[file] = plugin;
             console.log(`✅ Plugin cargado: ${file}`);
         } catch (e) {
             console.log(`❌ Error cargando ${file}:`, e.message);
@@ -53,7 +53,6 @@ async function startBot() {
         }
     });
 
-    // AQUÍ ESTÁ EL CAMBIO (Cambié 'm' por 'upsert' para que no choque)
     sock.ev.on("messages.upsert", async (upsert) => {
         const msg = upsert.messages[0];
         if (!msg.message || msg.key.fromMe) return;
@@ -74,17 +73,15 @@ async function startBot() {
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
-        // Ejecutar handler.before de TODOS los plugins primero
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
                     const detener = await plugin.before(m, { conn: sock });
-                    if (detener === true) return; // Un plugin detuvo el flujo
+                    if (detener === true) return; 
                 } catch (e) { console.log(`Error before ${name}:`, e.message); }
             }
         }
 
-        // Si hay comando, buscar el plugin que lo maneja
         if (command) {
             for (const [name, plugin] of Object.entries(plugins)) {
                 if (plugin.command && plugin.command.test(command)) {
