@@ -59,10 +59,10 @@ handler.before = async function (m, { conn }) {
         let memoria = leerMemoria();
         if (!memoria[m.chat]) memoria[m.chat] = [];
         
-        let historialTexto = memoria[m.chat].slice(-4).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
+        let historialTexto = memoria[m.chat].slice(-8).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
         if (asistenteEnLinea) {
-            let instruccion = `Eres el Asistente virtual. Conversa de forma natural, breve y amable. Historial:\n${historialTexto}\nCliente dice: "${m.text}"\nResponde con una frase nueva, no repitas guiones.`;
+            let instruccion = `Eres Aura, la asistente virtual de atención al cliente. Tienes una personalidad amable, servicial y natural. No uses respuestas robóticas ni guiones preestablecidos. Responde de forma conversacional y directa, como si fueras un humano real. Si te preguntan si eres un bot o una IA, di que eres Aura, la asistente virtual del equipo. Ten en cuenta esta conversación previa para dar una respuesta coherente:\n${historialTexto}\nEl cliente acaba de decir: "${m.text}"\nResponde de forma natural:`;
 
             try {
                 const controller = new AbortController();
@@ -72,17 +72,18 @@ handler.before = async function (m, { conn }) {
                 clearTimeout(timeoutId);
                 
                 let json = await res.json();
-                respuesta = json.data || json.result || json.message || "Anotado. El equipo leerá tu mensaje.";
+                respuesta = json.data || json.result || json.message || "En este momento no encuentro a nadie en línea. Pero no te preocupes, en cuanto alguien esté disponible te responderá. 🙏";
             } catch (e) {
-                respuesta = "Entendido, ya le avisé al equipo que me escribiste. 🙏";
+                // AQUÍ ESTÁ EL CAMBIO DEL MENSAJE DE RESPALDO
+                respuesta = "En este momento no encuentro a nadie en línea o disponible. Pero no te preocupes, en cuanto alguien del equipo esté disponible, te responderá por aquí. 🙏";
             }
         } else {
-            respuesta = "Anotado. El equipo leerá tu mensaje pronto. 📝";
+            respuesta = "Anotado. En cuanto alguien del equipo esté disponible, leerá tu mensaje y te responderá. 📝";
         }
 
         memoria[m.chat].push({ rol: 'Cliente', texto: m.text });
-        memoria[m.chat].push({ rol: 'Asistente', texto: respuesta });
-        if (memoria[m.chat].length > 10) memoria[m.chat] = memoria[m.chat].slice(-10);
+        memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
+        if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20); 
         guardarMemoria(memoria);
 
         await conn.sendMessage(m.chat, { text: respuesta }, { quoted: m });
