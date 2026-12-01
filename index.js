@@ -53,8 +53,9 @@ async function startBot() {
         }
     });
 
-    sock.ev.on("messages.upsert", async (m) => {
-        const msg = m.messages[0];
+    // AQUÍ ESTÁ EL CAMBIO (Cambié 'm' por 'upsert' para que no choque)
+    sock.ev.on("messages.upsert", async (upsert) => {
+        const msg = upsert.messages[0];
         if (!msg.message || msg.key.fromMe) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
