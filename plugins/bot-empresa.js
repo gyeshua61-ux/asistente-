@@ -37,7 +37,7 @@ let handler = async (m, { conn, text, command }) => {
             db.clientes.push(jid);
             guardarDB(db);
         }
-        return m.reply(`💼 *Modo Empresa Activado.* Aura atenderá al cliente +${numero} con protocolo profesional, catálogo y encuestas.`);
+        return m.reply(`💼 *Modo Empresa Activado.* Aura atenderá al cliente +${numero} con protocolo profesional.`);
     }
 
     if (command === 'desactivar') {
@@ -52,7 +52,6 @@ handler.before = async function (m, { conn }) {
     if (/^[.#/!]/.test(m.text)) return false;
 
     let db = leerDB();
-    
     if (!db.clientes.includes(m.chat)) return false;
 
     try {
@@ -62,7 +61,6 @@ handler.before = async function (m, { conn }) {
 
         let instruccion = `Eres Aura, la asistente virtual de atención al cliente de la empresa. Tu tono es muy profesional, educado y servicial. Estás hablando con un cliente verificado.
 Si el cliente pregunta por productos, dile amablemente que escriba *#catalogo* para ver la lista.
-Si la conversación llega a su fin o notas que el cliente está satisfecho, pídele amablemente que responda a una pequeña encuesta de satisfacción del 1 al 5.
 Historial:\n${historial}\nCliente dice: "${m.text}"\nRespuesta profesional de Aura:`;
 
         let respuesta = "En este momento no encuentro a nadie en línea. En cuanto un asesor esté disponible, te atenderá. 🙏";
