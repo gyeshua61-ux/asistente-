@@ -3,10 +3,6 @@ const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
 
-// ⚠️ ESTA LÍNEA BORRA LA SESIÓN DAÑADA CADA VEZ QUE EL BOT INICIA ⚠️
-// (Recuerda quitarla cuando el bot ya esté vinculado y funcionando)
-try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
 
 const plugins = {};
@@ -27,7 +23,6 @@ function cargarPlugins() {
 }
 cargarPlugins();
 
-// BANDERA DE SEGURIDAD: Para no saturar a WhatsApp con códigos
 let yaPidioCodigo = false;
 
 async function startBot() {
@@ -48,15 +43,17 @@ async function startBot() {
         if (connection === "close") {
             const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             
-            if (shouldReconnect) {
-                console.log("⚠️ Conexión cerrada. Si el código falla, vuelve a desplegar el bot desde Railway.");
+            if (shouldReconnect && !sock.authState.creds.registered) {
+                console.log("⚠️ Conexión cerrada. Reconectando para mantener el código vivo...");
+                setTimeout(() => startBot(), 3000); 
+            } else {
+                console.log("✅ Sesión cerrada o bot ya vinculado.");
             }
         } else if (connection === "open") {
             console.log("✅ Bot conectado a WhatsApp exitosamente.");
-            yaPidioCodigo = true;
+            yaPidioCodigo = true; 
         }
 
-        // SOLO pedimos el código UNA VEZ y si no está registrado
         if (connection === "connecting" && !sock.authState.creds.registered && !yaPidioCodigo) {
             yaPidioCodigo = true; 
             
@@ -65,7 +62,6 @@ async function startBot() {
                 return;
             }
             
-            // Medio segundo de espera para que el código salga rápido
             setTimeout(async () => {
                 try {
                     let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
@@ -76,7 +72,7 @@ async function startBot() {
                 } catch (error) {
                     console.log("❌ Error pidiendo código:", error.message);
                 }
-            }, 500); 
+            }, 1000); 
         }
     });
 
@@ -84,7 +80,7 @@ async function startBot() {
         const msg = upsert.messages[0];
         if (!msg.message || msg.key.fromMe) return;
 
-        const text = msg.message.conversation || msg.message.extendedMessage?.text || "";
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         const chat = msg.key.remoteJid;
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
@@ -123,3 +119,4 @@ async function startBot() {
 }
 
 startBot();
+
