@@ -1,4 +1,3 @@
-
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const fs = require("fs");
@@ -24,16 +23,17 @@ function cargarPlugins() {
 }
 cargarPlugins();
 
+// BANDERA DE SEGURIDAD: Evita que el bot pida códigos en bucle
+let yaPidioCodigo = false;
+
 async function startBot() {
-    // Si la carpeta de sesión está vacía, usará el código.
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
 
     const sock = makeWASocket({
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        // Ubuntu es la plataforma más estable para servidores en la nube
-        browser: Browsers.ubuntu("Chrome"), 
+        browser: Browsers.ubuntu("Chrome"),
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -43,21 +43,26 @@ async function startBot() {
 
         if (connection === "close") {
             const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+            
+            // Si se cierra la conexión, NO reiniciamos para no saturar y romper el código
             if (shouldReconnect) {
-                startBot();
+                console.log("⚠️ Conexión cerrada. Si el código falló, vuelve a desplegar el bot desde Railway.");
             }
         } else if (connection === "open") {
             console.log("✅ Bot conectado a WhatsApp exitosamente.");
+            yaPidioCodigo = true; // Ya se conectó, no volver a pedir
         }
 
-        // Si la conexión está en proceso (connecting) y no está registrado, pedimos el código
-        if (connection === "connecting" && !sock.authState.creds.registered) {
+        // Solo pedimos el código UNA VEZ y si no está registrado
+        if (connection === "connecting" && !sock.authState.creds.registered && !yaPidioCodigo) {
+            yaPidioCodigo = true; 
+            
             if (!PHONE_NUMBER) {
-                console.log("❌ ERROR: Falta PHONE_NUMBER en las variables de Railway.");
+                console.log("❌ ERROR: Falta PHONE_NUMBER.");
                 return;
             }
             
-            // Pequeño delay para no saturar a WhatsApp
+            // Esperamos solo MEDIO SEGUNDO para que salga de inmediato
             setTimeout(async () => {
                 try {
                     let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
@@ -68,7 +73,7 @@ async function startBot() {
                 } catch (error) {
                     console.log("❌ Error pidiendo código:", error.message);
                 }
-            }, 3000); // 3 segundos de espera
+            }, 500); 
         }
     });
 
