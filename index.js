@@ -25,46 +25,50 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
+    // Si la carpeta de sesión está vacía, usará el código.
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
 
     const sock = makeWASocket({
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.macOS("Chrome") // Evita bloqueos de WhatsApp
+        // Ubuntu es la plataforma más estable para servidores en la nube
+        browser: Browsers.ubuntu("Chrome"), 
     });
-
-    // 🚨 AQUÍ ESTÁ LA SOLUCIÓN AL ERROR 428 🚨
-    // Esperamos 5 segundos para que el WebSocket se estabilice antes de pedir el código
-    if (!sock.authState.creds.registered) {
-        if (!PHONE_NUMBER) {
-            console.log("❌ ERROR: Falta la variable PHONE_NUMBER en Railway.");
-            process.exit(1);
-        }
-        
-        setTimeout(async () => {
-            try {
-                // Limpiamos el número por si tiene espacios o el símbolo +
-                let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
-                const code = await sock.requestPairingCode(cleanNumber);
-                console.log("=========================================");
-                console.log("TU CÓDIGO:", code);
-                console.log("=========================================");
-            } catch (error) {
-                console.log("Error al solicitar código:", error.message);
-            }
-        }, 5000); 
-    }
 
     sock.ev.on("creds.update", saveCreds);
 
-    sock.ev.on("connection.update", (update) => {
+    sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect } = update;
+
         if (connection === "close") {
-            const reconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-            if (reconnect) startBot();
+            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+            if (shouldReconnect) {
+                startBot();
+            }
         } else if (connection === "open") {
-            console.log("✅ Bot conectado a WhatsApp");
+            console.log("✅ Bot conectado a WhatsApp exitosamente.");
+        }
+
+        // Si la conexión está en proceso (connecting) y no está registrado, pedimos el código
+        if (connection === "connecting" && !sock.authState.creds.registered) {
+            if (!PHONE_NUMBER) {
+                console.log("❌ ERROR: Falta PHONE_NUMBER en las variables de Railway.");
+                return;
+            }
+            
+            // Pequeño delay para no saturar a WhatsApp
+            setTimeout(async () => {
+                try {
+                    let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
+                    const code = await sock.requestPairingCode(cleanNumber);
+                    console.log("=========================================");
+                    console.log("TU CÓDIGO:", code);
+                    console.log("=========================================");
+                } catch (error) {
+                    console.log("❌ Error pidiendo código:", error.message);
+                }
+            }, 3000); // 3 segundos de espera
         }
     });
 
