@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require("@whiskeysockets/baileys");
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
@@ -14,7 +14,6 @@ function cargarPlugins() {
         try {
             delete require.cache[require.resolve(path.join(dir, file))];
             const plugin = require(path.join(dir, file));
-            // ESTA LÍNEA CAMBIÓ: Ahora carga todos los plugins, tengan o no comando
             if (plugin) plugins[file] = plugin;
             console.log(`✅ Plugin cargado: ${file}`);
         } catch (e) {
@@ -31,25 +30,39 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
+        browser: Browsers.windows('Desktop') // Recomendado para evitar errores de plataforma
     });
-
-    if (!sock.authState.creds.registered) {
-        if (!PHONE_NUMBER) { console.log("Falta PHONE_NUMBER"); process.exit(1); }
-        const code = await sock.requestPairingCode(PHONE_NUMBER);
-        console.log("=========================================");
-        console.log("TU CÓDIGO:", code);
-        console.log("=========================================");
-    }
 
     sock.ev.on("creds.update", saveCreds);
 
-    sock.ev.on("connection.update", (u) => {
-        const { connection, lastDisconnect } = u;
+    sock.ev.on("connection.update", async (update) => {
+        const { connection, lastDisconnect } = update;
+
+        if (connection === "open") {
+            console.log("✅ Bot conectado");
+        }
+
         if (connection === "close") {
             const reconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             if (reconnect) startBot();
-        } else if (connection === "open") {
-            console.log("✅ Bot conectado");
+        }
+
+        // 🚨 AQUÍ ESTÁ LA MAGIA: Pedimos el código justo cuando la conexión se abre
+        if (connection === 'open' && !sock.authState.creds.registered) {
+            if (!PHONE_NUMBER) {
+                console.log("❌ Falta la variable PHONE_NUMBER");
+                return;
+            }
+            setTimeout(async () => {
+                try {
+                    const code = await sock.requestPairingCode(PHONE_NUMBER);
+                    console.log("=========================================");
+                    console.log("TU CÓDIGO:", code);
+                    console.log("=========================================");
+                } catch (error) {
+                    console.log("Error al solicitar código:", error.message);
+                }
+            }, 2000); // Pequeña espera de 2 segundos para asegurar que todo esté listo
         }
     });
 
