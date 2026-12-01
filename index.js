@@ -3,6 +3,10 @@ const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
 
+// ⚠️ ESTA LÍNEA BORRA LA SESIÓN DAÑADA CADA VEZ QUE EL BOT INICIA ⚠️
+// (Recuerda quitarla cuando el bot ya esté vinculado y funcionando)
+try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
+
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
 
 const plugins = {};
@@ -23,7 +27,7 @@ function cargarPlugins() {
 }
 cargarPlugins();
 
-// BANDERA DE SEGURIDAD: Evita que el bot pida códigos en bucle
+// BANDERA DE SEGURIDAD: Para no saturar a WhatsApp con códigos
 let yaPidioCodigo = false;
 
 async function startBot() {
@@ -44,16 +48,15 @@ async function startBot() {
         if (connection === "close") {
             const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             
-            // Si se cierra la conexión, NO reiniciamos para no saturar y romper el código
             if (shouldReconnect) {
-                console.log("⚠️ Conexión cerrada. Si el código falló, vuelve a desplegar el bot desde Railway.");
+                console.log("⚠️ Conexión cerrada. Si el código falla, vuelve a desplegar el bot desde Railway.");
             }
         } else if (connection === "open") {
             console.log("✅ Bot conectado a WhatsApp exitosamente.");
-            yaPidioCodigo = true; // Ya se conectó, no volver a pedir
+            yaPidioCodigo = true;
         }
 
-        // Solo pedimos el código UNA VEZ y si no está registrado
+        // SOLO pedimos el código UNA VEZ y si no está registrado
         if (connection === "connecting" && !sock.authState.creds.registered && !yaPidioCodigo) {
             yaPidioCodigo = true; 
             
@@ -62,7 +65,7 @@ async function startBot() {
                 return;
             }
             
-            // Esperamos solo MEDIO SEGUNDO para que salga de inmediato
+            // Medio segundo de espera para que el código salga rápido
             setTimeout(async () => {
                 try {
                     let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
@@ -81,7 +84,7 @@ async function startBot() {
         const msg = upsert.messages[0];
         if (!msg.message || msg.key.fromMe) return;
 
-        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        const text = msg.message.conversation || msg.message.extendedMessage?.text || "";
         const chat = msg.key.remoteJid;
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
