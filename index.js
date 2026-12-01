@@ -15,9 +15,9 @@ function cargarPlugins() {
             delete require.cache[require.resolve(path.join(dir, file))];
             const plugin = require(path.join(dir, file));
             if (plugin) plugins[file] = plugin;
-            console.log(`✅ Plugin cargado: ${file}`);
+            console.log("✅ Plugin cargado: " + file);
         } catch (e) {
-            console.log(`❌ Error cargando ${file}:`, e.message);
+            console.log("❌ Error cargando " + file + ": " + e.message);
         }
     }
 }
@@ -43,9 +43,9 @@ async function startBot() {
         if (connection === "close") {
             const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             
-            if (shouldReconnect && !sock.authState.creds.registered) {
-                console.log("⚠️ Conexión cerrada. Reconectando para mantener el código vivo...");
-                setTimeout(() => startBot(), 3000); 
+            if (shouldReconnect) {
+                console.log("⚠️ Conexión cerrada. Manteniendo la máquina virtual viva...");
+                // NO REINICIAMOS. Dejamos que la máquina siga viva esperando.
             } else {
                 console.log("✅ Sesión cerrada o bot ya vinculado.");
             }
@@ -58,7 +58,7 @@ async function startBot() {
             yaPidioCodigo = true; 
             
             if (!PHONE_NUMBER) {
-                console.log("❌ ERROR: Falta PHONE_NUMBER.");
+                console.log("❌ ERROR: Falta PHONE_NUMBER en las variables.");
                 return;
             }
             
@@ -69,8 +69,20 @@ async function startBot() {
                     console.log("=========================================");
                     console.log("TU CÓDIGO:", code);
                     console.log("=========================================");
+                    console.log("👉 TIENES 112 SEGUNDOS PARA INGRESAR ESTE CÓDIGO.");
+                    
+                    // EL TEMPORIZADOR DE 112 SEGUNDOS
+                    setTimeout(() => {
+                        if (!sock.authState.creds.registered) {
+                            console.log("⏳ El tiempo de 112 segundos ha expirado. El código ya no es válido.");
+                            console.log("🛑 Si deseas intentar de nuevo, por favor dale a 'Redeploy' en Railway para generar uno nuevo.");
+                            // Apagamos el proceso para que no siga intentando ni haga spam
+                            process.exit(0); 
+                        }
+                    }, 112000); // 112,000 milisegundos = 112 segundos
+
                 } catch (error) {
-                    console.log("❌ Error pidiendo código:", error.message);
+                    console.log("❌ Error pidiendo código: " + error.message);
                 }
             }, 1000); 
         }
@@ -101,7 +113,7 @@ async function startBot() {
                 try {
                     const detener = await plugin.before(m, { conn: sock });
                     if (detener === true) return; 
-                } catch (e) { console.log(`Error before ${name}:`, e.message); }
+                } catch (e) { console.log("Error before " + name + ": " + e.message); }
             }
         }
 
@@ -110,7 +122,7 @@ async function startBot() {
                 if (plugin.command && plugin.command.test(command)) {
                     try {
                         await plugin(m, { conn: sock, text: text.replace(/^[.#/!]\w+\s*/i, ""), command, usedPrefix: "." });
-                    } catch (e) { console.log(`Error cmd ${name}:`, e.message); }
+                    } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
                     return;
                 }
             }
@@ -119,4 +131,3 @@ async function startBot() {
 }
 
 startBot();
-
