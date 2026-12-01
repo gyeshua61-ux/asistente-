@@ -32,11 +32,10 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.ubuntu("Chrome"),
-        // 🚨 ESTOS SON LOS PARÁMETROS QUE EVITAN QUE SE CORTE EN 2 SEGUNDOS
+        // 🚨 EL TRUCO MAESTRO: Fingimos ser una Mac de escritorio
+        browser: Browsers.macOS("Desktop"), 
         connectTimeoutMs: 60000, 
         defaultQueryTimeoutMs: 60000,
-        keepAliveIntervalMs: 10000, 
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -45,13 +44,12 @@ async function startBot() {
         const { connection, lastDisconnect } = update;
 
         if (connection === "close") {
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             
-            if (shouldReconnect) {
-                console.log(`⚠️ Conexión cerrada (Código: ${statusCode}). Manteniendo viva...`);
-            } else {
-                console.log("✅ Sesión cerrada o bot ya vinculado.");
+            if (shouldReconnect && !sock.authState.creds.registered) {
+                console.log("⚠️ Conexión cerrada. Reconectando...");
+                // Volvemos a conectar en 2 segundos para no perder el código
+                setTimeout(() => startBot(), 2000); 
             }
         } else if (connection === "open") {
             console.log("✅ Bot conectado a WhatsApp exitosamente.");
@@ -75,11 +73,9 @@ async function startBot() {
                     console.log("=========================================");
                     console.log("👉 TIENES 112 SEGUNDOS PARA INGRESAR ESTE CÓDIGO.");
                     
-                    // EL TEMPORIZADOR DE 112 SEGUNDOS
                     setTimeout(() => {
                         if (!sock.authState.creds.registered) {
-                            console.log("⏳ El tiempo de 112 segundos ha expirado. El código ya no es válido.");
-                            console.log("🛑 Si deseas intentar de nuevo, dale a 'Redeploy' en Railway.");
+                            console.log("⏳ El tiempo de 112 segundos ha expirado.");
                             process.exit(0); 
                         }
                     }, 112000); 
