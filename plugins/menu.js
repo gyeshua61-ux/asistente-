@@ -7,6 +7,11 @@ _Estas son las funciones que tengo activas:_
 • ${usedPrefix}activar [número] 
 • ${usedPrefix}desactivar [número]
 
+*💬 MODO AMIGOS (IA CASUAL)*
+• ${usedPrefix}activar-amigo [número]
+• ${usedPrefix}desactivar-amigo [número]
+_(Los números desconocidos reciben respuesta automática)_
+
 *🛒 CATÁLOGO DE PRODUCTOS*
 • ${usedPrefix}catalogo
 • ${usedPrefix}precio [producto]
@@ -15,9 +20,6 @@ _Estas son las funciones que tengo activas:_
 *🛡️ MODERACIÓN DE GRUPOS*
 • ${usedPrefix}guardian on / off
 • ${usedPrefix}ranking
-
-*💬 MODO AMIGOS*
-• _No necesitas comandos. Solo háblame normal en privado._
 
 *Recuerda que puedes usar:* \`.\`, \`#\`, \`/\` o \`!\`
 `;
