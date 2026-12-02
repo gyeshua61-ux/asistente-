@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require("@whiskeysockets/baileys");
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
@@ -26,14 +26,24 @@ cargarPlugins();
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
-    console.log("⏳ Iniciando conexión con WhatsApp...");
+    let version;
+    try {
+        // Obtiene la versión más reciente directamente de WhatsApp
+        const v = await fetchLatestWaWebVersion();
+        version = v.version;
+        console.log("🌐 Usando versión de WhatsApp Web:", version.join("."));
+    } catch (e) {
+        // Respaldo con una versión reciente conocida por funcionar
+        version = [2, 3000, 1056616254]; 
+        console.log("⚠️ No se pudo obtener la versión, usando respaldo:", version.join("."));
+    }
 
     const sock = makeWASocket({
-        version: [2, 3000, 1023223821], 
+        version,
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.macOS("Chrome"),
+        browser: Browsers.macOS("Chrome"), // La plataforma MACOS sigue siendo obligatoria
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
         syncFullHistory: false,
@@ -74,6 +84,10 @@ async function startBot() {
             if (statusCode === DisconnectReason.restartRequired) {
                 console.log("🔄 Reconectando...");
                 setTimeout(() => startBot(), 2000); 
+            } else if (statusCode === 405) {
+                console.log("❌ Error 405: Versión rechazada. Deteniendo para no saturar.");
+                // No reintentar en bucle para evitar bloqueo de IP
+                process.exit(1); 
             } else if (statusCode !== DisconnectReason.loggedOut) {
                 console.log("🔄 Reintentando en 10s...");
                 setTimeout(() => startBot(), 10000);
@@ -85,7 +99,6 @@ async function startBot() {
         const msg = upsert.messages[0];
         if (!msg.message) return;
 
-        // CORREGIDO AQUÍ: extendedTextMessage
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         
         console.log(`📩 Mensaje recibido: "${text}"`);
