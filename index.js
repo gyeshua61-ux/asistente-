@@ -26,13 +26,9 @@ cargarPlugins();
 
 async function startBot() {
     if (sock) {
-        try {
-            sock.ev.removeAllListeners();
-            if (sock.ws) sock.ws.close();
-        } catch (e) {}
+        try { sock.ev.removeAllListeners(); if (sock.ws) sock.ws.close(); } catch (e) {}
         sock = null;
     }
-
     await new Promise(resolve => setTimeout(resolve, 2000));
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
@@ -48,12 +44,13 @@ async function startBot() {
     sock = makeWASocket({
         version,
         auth: state,
-        logger: pino({ level: "silent" }),
+        logger: pino({ level: "silent" }), // Silencia los logs de Baileys para no saturar Railway
         printQRInTerminal: false,
         browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
-        syncFullHistory: false, 
+        syncFullHistory: false, // No descargar historial
+        shouldSyncHistoryMessage: () => false, // Filtro extra para ignorar historial
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -86,10 +83,7 @@ async function startBot() {
             
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
                 console.log("🚨 Error 401: Sesión inválida. Borrando...");
-                if (sock) {
-                    try { sock.ev.removeAllListeners(); if(sock.ws) sock.ws.close(); } catch(e){}
-                    sock = null;
-                }
+                if (sock) { try { sock.ev.removeAllListeners(); if(sock.ws) sock.ws.close(); } catch(e){} sock = null; }
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
                 setTimeout(() => startBot(), 3000);
                 return;
@@ -104,17 +98,18 @@ async function startBot() {
     });
 
     sock.ev.on("messages.upsert", async (upsert) => {
-        // 👇 ESTA ES LA LÍNEA MÁGICA QUE ARREGLA TODO 👇
-        // Ignora los mensajes del historial viejo y solo lee los nuevos.
+        // 🚨 FILTRO EXTREMO: Solo procesar mensajes NUEVOS (notify)
         if (upsert.type !== "notify") return; 
 
         const msg = upsert.messages[0];
         if (!msg.message) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        
+        // Ignorar mensajes vacíos o sin texto
         if (!text) return; 
 
-        console.log(`📩 Mensaje nuevo recibido: "${text}"`);
+        console.log(`📩 Mensaje NUEVO: "${text}"`);
 
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
