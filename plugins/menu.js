@@ -29,7 +29,8 @@ _Estas son las funciones que tengo activas:_
 *Recuerda que puedes usar:* \`.\`, \`#\`, \`/\` o \`!\`
 `;
 
-    await conn.sendMessage(m.chat, { text: menu.trim() }, { quoted: m });
+    // Usamos m.reply en lugar de conn.sendMessage para evitar el error de "quoted"
+    await m.reply(menu.trim());
 };
 
 handler.command = /^(menu|help|comandos)$/i;
