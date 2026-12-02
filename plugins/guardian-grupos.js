@@ -1,5 +1,6 @@
 const fs = require('fs');
 const DB_FILE = './database_grupos.json';
+const DB_PRIVILEGIADOS = './db_privilegiados.json'; // Nueva base de datos para autorizados
 
 let db = { gruposActivos: [], actividadSemanal: {}, ultimaConexion: {}, warns: {} };
 if (fs.existsSync(DB_FILE)) {
@@ -9,11 +10,23 @@ function guardarDB() {
     try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); } catch (e) {}
 }
 
+// Funciones para los privilegiados
+function leerPrivilegiados() {
+    if (fs.existsSync(DB_PRIVILEGIADOS)) {
+        try { return JSON.parse(fs.readFileSync(DB_PRIVILEGIADOS, 'utf-8')); } catch (e) { return { usuarios: [] }; }
+    }
+    return { usuarios: [] };
+}
+function guardarPrivilegiados(data) {
+    try { fs.writeFileSync(DB_PRIVILEGIADOS, JSON.stringify(data, null, 2)); } catch (e) {}
+}
+
 const palabrasProhibidas = ['porno', 'xxx', 'desnudo', 'degollamiento', 'sangre', 'muerte', 'violacion', 'cp'];
 
 let handler = async (m, { conn, text, command, usedPrefix }) => {
     let opcion = text ? text.trim().toLowerCase() : '';
 
+    // --- COMANDOS DE GUARDIÁN ---
     if (command === 'guardian') {
         if (!m.isGroup) return m.reply('Este comando solo funciona en grupos.');
         if (opcion === 'on') {
@@ -41,11 +54,59 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         });
         conn.sendMessage(m.chat, { text: textoRanking, mentions: lista.map(l => l[0]) });
     }
+
+    // --- COMANDOS DE AUTORIZACIÓN ---
+    if (command === 'activar-admin' || command === 'desactivar-admin') {
+        let args = text ? text.trim().split(' ') : [];
+        let numero = args[0] ? args[0].replace(/\D/g, '') : null;
+        if (!numero) return m.reply(`⚠️ Debes especificar un número. Ejemplo: ${usedPrefix}${command} 584121234567`);
+        
+        let jid = numero + '@s.whatsapp.net';
+        let dbPriv = leerPrivilegiados();
+
+        if (command === 'activar-admin') {
+            if (!dbPriv.usuarios.includes(jid)) dbPriv.usuarios.push(jid);
+            guardarPrivilegiados(dbPriv);
+            return m.reply(`✅ *Usuario Autorizado.* El número +${numero} ahora puede usar el menú y comandos en grupos.`);
+        }
+        if (command === 'desactivar-admin') {
+            dbPriv.usuarios = dbPriv.usuarios.filter(u => u !== jid);
+            guardarPrivilegiados(dbPriv);
+            return m.reply(`🛑 *Autorización Removida* para el número +${numero}.`);
+        }
+    }
+
+    // --- COMANDO DE BANEO (KICK) ---
+    if (command === 'ban' || command === 'banear' || command === 'kick') {
+        if (!m.isGroup) return m.reply('Este comando solo funciona en grupos.');
+        
+        // Verificar si el que manda el comando es admin del grupo o está en la lista de privilegiados
+        const groupMetadata = await conn.groupMetadata(m.chat);
+        const participant = groupMetadata.participants.find(p => p.id === m.sender);
+        const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
+        const dbPriv = leerPrivilegiados();
+        const isPrivileged = dbPriv.usuarios.includes(m.sender);
+
+        if (!isAdmin && !isPrivileged) {
+            return m.reply('❌ Solo los administradores del grupo o usuarios autorizados pueden usar este comando.');
+        }
+
+        // Detectar a quién van a banear (por mención o por número)
+        let target = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : (text ? text.replace(/\D/g, '') + '@s.whatsapp.net' : null);
+        
+        if (!target) return m.reply(`⚠️ Uso: ${usedPrefix}ban @usuario o ${usedPrefix}ban 584121234567`);
+
+        try {
+            await conn.groupParticipantsUpdate(m.chat, [target], 'remove');
+            m.reply(`🚫 El usuario @${target.split('@')[0]} ha sido expulsado del grupo.`, { mentions: [target] });
+        } catch (e) {
+            m.reply('❌ No pude expulsar al usuario. Asegúrate de que yo (el bot) sea administrador del grupo.');
+        }
+    }
 };
 
 handler.before = async function (m, { conn }) {
     if (!m.isGroup) return false;
-    
     if (!db.gruposActivos.includes(m.chat)) return false;
 
     let sender = m.sender;
@@ -86,8 +147,8 @@ handler.before = async function (m, { conn }) {
     return false;
 };
 
-handler.command = /^(guardian|ranking)$/i;
+handler.command = /^(guardian|ranking|activar-admin|desactivar-admin|ban|banear|kick)$/i;
 handler.tags = ['grupos'];
-handler.help = ['guardian on/off', 'ranking'];
+handler.help = ['guardian on/off', 'ranking', 'activar-admin', 'ban'];
 
 module.exports = handler;
