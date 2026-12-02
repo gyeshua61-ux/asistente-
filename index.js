@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
-let sock = null; // Socket global para poder cerrarlo y evitar bloqueos (EBUSY)
+let sock = null; // Socket global para cerrar correctamente
 
 const plugins = {};
 function cargarPlugins() {
@@ -25,12 +25,12 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
-    // 1. Cerrar socket anterior si existe
+    // Cerrar el socket anterior si existe para evitar el error "Device or resource busy"
     if (sock) {
         try {
             sock.ev.removeAllListeners();
             if (sock.ws) sock.ws.close();
-            console.log("🔌 Socket anterior cerrado correctamente.");
+            console.log("🔌 Socket anterior cerrado.");
         } catch (e) {}
         sock = null;
     }
@@ -91,7 +91,7 @@ async function startBot() {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             console.log(`⚠️ Conexión cerrada. Código: ${statusCode}`);
             
-            // Manejo de sesión inválida (401)
+            // Manejo del Error 401 (Sesión Inválida)
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
                 console.log("🚨 Error 401: Sesión inválida. Iniciando limpieza...");
                 if (sock) {
@@ -135,7 +135,7 @@ async function startBot() {
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         
-        // 👇 ESTA ES LA LÍNEA MÁGICA QUE EVITA EL SPAM Y LOS ERRORES ROJOS 👇
+        // 👇 ESTA LÍNEA EVITA LOS MENSAJES VACÍOS Y LOS ERRORES ROJOS DE "BAD MAC" 👇
         if (!text) return; 
 
         console.log(`📩 Mensaje recibido: "${text}"`);
@@ -143,6 +143,7 @@ async function startBot() {
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
+        // Lógica para que responda al .menu en tu propio chat sin hacer bucles
         if (msg.key.fromMe) {
             const isMenuCommand = command && /^(menu|help|comandos)$/i.test(command);
             if (!isMenuCommand) return; 
