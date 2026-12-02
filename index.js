@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
-let sock = null; // 👈 Declaramos el socket de forma global
+let sock = null; // Socket global para poder cerrarlo y evitar bloqueos (EBUSY)
 
 const plugins = {};
 function cargarPlugins() {
@@ -25,20 +25,17 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
-    // 🚨 1. MATAR EL SOCKET ANTERIOR (Evita el error EBUSY y la acumulación)
+    // 1. Cerrar socket anterior si existe
     if (sock) {
         try {
             sock.ev.removeAllListeners();
             if (sock.ws) sock.ws.close();
             console.log("🔌 Socket anterior cerrado correctamente.");
-        } catch (e) {
-            console.log("⚠️ Error cerrando socket anterior:", e.message);
-        }
+        } catch (e) {}
         sock = null;
     }
 
-    // Esperamos 2 segundos para que el sistema operativo libere los archivos
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    await new Promise(resolve => setTimeout(resolve, 2000)); // Pausa para liberar archivos
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
@@ -94,47 +91,37 @@ async function startBot() {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             console.log(`⚠️ Conexión cerrada. Código: ${statusCode}`);
             
-            // 🚨 2. MANEJO DEL ERROR 401 CON REINTENTOS DE BORRADO
+            // Manejo de sesión inválida (401)
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
                 console.log("🚨 Error 401: Sesión inválida. Iniciando limpieza...");
-                
-                // Cerramos el socket actual para liberar los archivos
                 if (sock) {
                     try { sock.ev.removeAllListeners(); if(sock.ws) sock.ws.close(); } catch(e){}
                     sock = null;
                 }
 
                 let borradoExitoso = false;
-                // Intentamos borrar la carpeta hasta 5 veces
                 for (let i = 1; i <= 5; i++) {
                     try {
                         fs.rmSync('./auth_info', { recursive: true, force: true });
                         borradoExitoso = true;
-                        break; // Si borra bien, salimos del bucle
+                        break;
                     } catch (e) {
-                        console.log(`⏳ Intento ${i}/5 de borrar auth_info falló (${e.code || e.message}). Esperando 1s...`);
+                        console.log(`⏳ Intento ${i}/5 de borrar auth_info falló. Esperando 1s...`);
                         await new Promise(r => setTimeout(r, 1000));
                     }
                 }
-
-                if (borradoExitoso) {
-                    console.log("🧹 Carpeta auth_info borrada exitosamente.");
-                } else {
-                    console.log("⚠️ No se pudo borrar auth_info automáticamente.");
-                }
+                if (borradoExitoso) console.log("🧹 auth_info borrado exitosamente.");
                 
-                console.log("🔄 Reiniciando en 3 segundos para generar un NUEVO código...");
+                console.log("🔄 Reiniciando en 3 segundos...");
                 setTimeout(() => startBot(), 3000);
                 return;
                 
             } else if (statusCode === DisconnectReason.restartRequired) {
-                console.log("🔄 Código aceptado. Reconectando para cargar sesión...");
+                console.log("🔄 Código aceptado. Reconectando...");
                 setTimeout(() => startBot(), 2000); 
-                
             } else if (statusCode === 405) {
                 console.log("❌ Error 405: WhatsApp rechazó la conexión. Esperando 1 minuto...");
                 setTimeout(() => startBot(), 60000);
-                
             } else {
                 console.log("🔄 Reintentando en 10s...");
                 setTimeout(() => startBot(), 10000);
@@ -147,6 +134,10 @@ async function startBot() {
         if (!msg.message) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        
+        // 👇 ESTA ES LA LÍNEA MÁGICA QUE EVITA EL SPAM Y LOS ERRORES ROJOS 👇
+        if (!text) return; 
+
         console.log(`📩 Mensaje recibido: "${text}"`);
 
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
