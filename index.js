@@ -26,7 +26,7 @@ cargarPlugins();
 
 async function startBot() {
     if (sock) { try { sock.ev.removeAllListeners(); if (sock.ws) sock.ws.close(); } catch (e) {} sock = null; }
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    await new Promise(resolve => setTimeout(resolve, 3000));
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
@@ -39,34 +39,50 @@ async function startBot() {
         connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
         syncFullHistory: false, 
         shouldSyncHistoryMessage: () => false, 
+        // Evita problemas de cifrado (MAC) y ayuda a la conexión
+        generateHighQualityLinkPreview: false,
     });
 
     sock.ev.on("creds.update", saveCreds);
     let pairingRequested = false;
 
     sock.ev.on("connection.update", async (update) => {
-        const { connection, lastDisconnect, qr } = update;
+        const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        if (qr && !pairingRequested && !sock.authState.creds.registered) {
+        // Si estamos conectando y no hay sesión, pedimos el código
+        if (connection === "connecting" && !sock.authState.creds.registered && !pairingRequested) {
             pairingRequested = true;
             try {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
+                await new Promise(r => setTimeout(r, 2000)); // Pequeña pausa para estabilizar
                 const code = await sock.requestPairingCode(cleanNumber);
-                console.log("🔑 CÓDIGO:", code);
-            } catch (error) { pairingRequested = false; }
+                console.log("🔑 CÓDIGO GENERADO:", code);
+            } catch (error) { 
+                pairingRequested = false; 
+                console.log("Error pidiendo código:", error.message);
+            }
         }
 
-        if (connection === "open") console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
+        if (connection === "open") {
+            console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
+            pairingRequested = false; // Reseteamos
+        }
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
+            
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+                console.log("⚠️ Sesión cerrada o inválida. Borrando auth_info...");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
                 setTimeout(() => startBot(), 3000);
             } else if (statusCode === DisconnectReason.restartRequired) {
+                console.log("🔄 Reinicio requerido. Reconectando...");
                 setTimeout(() => startBot(), 2000); 
-            } else { setTimeout(() => startBot(), 10000); }
+            } else {
+                console.log("📡 Conexión perdida. Reconectando en 5s...");
+                setTimeout(() => startBot(), 5000); 
+            }
         }
     });
 
@@ -87,11 +103,10 @@ async function startBot() {
             reply: (t) => sock.sendMessage(chat, { text: t }, { quoted: msg }),
         };
         
-        // 🔥 AQUÍ ESTÁ EL ARREGLO 1: Añadimos el guion (-) a la búsqueda del comando
+        // 🔥 AQUÍ ESTÁ EL ARREGLO DEL GUION (a-zA-Z0-9_-) 🔥
         const prefixMatch = text.match(/^[.#/!]([a-zA-Z0-9_-]+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
-        // 1. EJECUTAR LOS "BEFORE" (MODO AMIGOS, EMPRESA, GUARDIAN)
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
@@ -102,13 +117,12 @@ async function startBot() {
             }
         }
         
-        // 2. EJECUTAR COMANDOS (SI TIENE PREFIJO)
         if (command) {
             console.log(`📩 Comando recibido: "${text}"`);
             for (const [name, plugin] of Object.entries(plugins)) {
                 if (plugin.command && plugin.command.test(command)) {
                     try {
-                        // 🔥 AQUÍ ESTÁ EL ARREGLO 2: Añadimos el guion (-) para que borre bien el comando y deje solo el número
+                        // 🔥 ARREGLO 2 PARA BORRAR EL COMANDO Y DEJAR EL NÚMERO 🔥
                         await plugin(m, { conn: sock, text: text.replace(/^[.#/!][a-zA-Z0-9_-]+\s*/i, ""), command, usedPrefix: "." });
                     } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
                     return;
