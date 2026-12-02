@@ -28,11 +28,9 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS (Igual de simple que el de empresa)
+// 1. COMANDOS
 let handler = async (m, { text, command }) => {
     let dbAmigos = leerDBAmigos();
-    
-    // Limpia el texto dejando solo números, sin importar si tiene corchetes o espacios
     let numero = text ? text.replace(/[^0-9]/g, '') : null;
 
     if (!numero) return m.reply(`⚠️ Debes especificar un número. Ejemplo: *${command} 584121234567*`);
@@ -53,7 +51,7 @@ let handler = async (m, { text, command }) => {
     }
 };
 
-// 2. DETECTOR DE MENSAJES (Para los desconocidos)
+// 2. DETECTOR DE MENSAJES
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
@@ -61,13 +59,12 @@ handler.before = async function (m, { conn }) {
     let dbAmigos = leerDBAmigos();
     if (dbAmigos.desactivados.includes(m.chat)) return false;
 
-    // Si no está en la lista de activados, verificamos si es un contacto guardado
     if (!dbAmigos.activados.includes(m.chat)) {
         try {
             let contacto = conn.store?.contacts?.[m.chat];
             let estaGuardado = contacto?.name || contacto?.verifiedName; 
             if (estaGuardado) return false;
-        } catch (e) {} // Si falla la lectura de contactos, lo dejamos pasar
+        } catch (e) {} 
     }
 
     let dbEmpresa = { clientes: [] };
@@ -84,22 +81,109 @@ handler.before = async function (m, { conn }) {
         let instruccion = `Eres Aura, pero en un modo muy relajado y amigable. Estás hablando con un amigo, familiar o alguien nuevo que te escribe. No uses lenguaje corporativo, no ofrezcas catálogos, no vendas nada. Sé natural, usa emojis si quieres, responde de forma corta y casual. 
 Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
 
-        let respuesta = "¡Hola! Ahorita ando un poco desconectada, pero en cuanto pueda te leo. 🙏";
-        try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 6000);
-            let res = await fetch(`https://api.delirius.store/ai/gpt?text=${encodeURIComponent(instruccion)}`, { signal: controller.signal });
-            clearTimeout(timeoutId);
-            let json = await res.json();
-            respuesta = json.data || json.result || json.message || respuesta;
-        } catch (e) {}
+        let respuesta = null;
 
+        // 🔥 INTENTO CON LAS APIS DE INTELIGENCIA ARTIFICIAL 🔥
+        const apiUrls = [
+            `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(instruccion)}`,
+            `https://api.betabotz.eu.org/api/search/openai?text=${encodeURIComponent(instruccion)}`
+        ];
+
+        for (let url of apiUrls) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 6000); 
+                let res = await fetch(url, { signal: controller.signal });
+                clearTimeout(timeoutId);
+                
+                if (res.ok) {
+                    let json = await res.json();
+                    let textoIA = json.data || json.result || json.message;
+                    if (textoIA && typeof textoIA === 'string' && textoIA.length > 2) {
+                        respuesta = textoIA;
+                        break; 
+                    }
+                }
+            } catch (e) {}
+        }
+
+        // 🔥 SI TODAS LAS APIS FALLAN, ENTRA EL DICCIONARIO INTELIGENTE 🔥
+        if (!respuesta) {
+            let textoUsuario = m.text.toLowerCase();
+            
+            const diccionarioRespaldo = {
+                saludos: ["hola", "buenas", "saludos", "q tal", "qué tal", "hey"],
+                bien: ["bien", "excelente", "genial", "todo bien"],
+                mal: ["mal", "triste", "cansado", "fatal", "aburrido"],
+                haces: ["haces", "haciendo", "haciendo?"],
+                gracias: ["gracias", "te agradezco"],
+                adios: ["adios", "adiós", "chao", "hasta luego", "nos vemos"],
+                amor: ["amor", "te quiero", "te extraño"],
+                comer: ["comer", "comida", "hambre"],
+                risa: ["jaja", "jeje", "risa", "lol", "xd"]
+            };
+
+            const respuestasComunes = [
+                "¡Uy! Ahorita ando un poco desconectada, pero en cuanto pueda te leo. 🙏",
+                "Se me cruzaron los cables un segundo, ¿qué me decías? 😅",
+                "Mi cerebro artificial está tomando un respiro. ¿Me escribes en un ratito? 🤖💤",
+                "¡Ay! Ando con mala señal por aquí. Repíteme eso, porfa. 📡"
+            ];
+
+            // Buscamos si el mensaje del usuario tiene alguna palabra clave
+            let categoriaEncontrada = null;
+            for (let categoria in diccionarioRespaldo) {
+                if (diccionarioRespaldo[categoria].some(palabra => textoUsuario.includes(palabra))) {
+                    categoriaEncontrada = categoria;
+                    break;
+                }
+            }
+
+            // Respondemos según la categoría encontrada
+            switch (categoriaEncontrada) {
+                case 'saludos':
+                    respuesta = ["¡Hola! ¿Cómo estás?", "¡Buenas! ¿Qué cuentas?", "¡Hola! Qué bueno saber de ti. 😊"][Math.floor(Math.random() * 3)];
+                    break;
+                case 'bien':
+                    respuesta = ["¡Me alegro mucho!", "Qué bueno, yo aquí ando.", "Excelente, ¿y qué más? ✨"][Math.floor(Math.random() * 3)];
+                    break;
+                case 'mal':
+                    respuesta = ["Lo siento mucho. ¿Qué pasó?", "Uy, ¿necesitas hablar?", "Espero que todo mejore pronto. 🙏"][Math.floor(Math.random() * 3)];
+                    break;
+                case 'haces':
+                    respuesta = ["Aquí ando, existiendo virtualmente jaja. ¿Y tú?", "Pensando en cómo responder mensajes 😅, ¿tú qué haces?"][Math.floor(Math.random() * 2)];
+                    break;
+                case 'gracias':
+                    respuesta = ["¡De nada!", "Para eso estoy.", "Un placer ayudarte. 🤝"][Math.floor(Math.random() * 3)];
+                    break;
+                case 'adios':
+                    respuesta = ["¡Nos vemos luego!", "Cuídate mucho.", "¡Hasta pronto! 👋"][Math.floor(Math.random() * 3)];
+                    break;
+                case 'amor':
+                    respuesta = ["¡Aww, gracias! Aquí andamos.", "Eso es muy lindo de tu parte. ❤️"][Math.floor(Math.random() * 2)];
+                    break;
+                case 'comer':
+                    respuesta = ["¡Uy, me dio hambre! ¿Qué vas a comer?", "¡Provecho! 🍔"][Math.floor(Math.random() * 2)];
+                    break;
+                case 'risa':
+                    respuesta = ["Jajaja 😂", "Me alegra verte reír.", "Jajaja, qué bueno."][Math.floor(Math.random() * 3)];
+                    break;
+                default:
+                    // Si no coincide con ninguna palabra, usa las respuestas comunes
+                    respuesta = respuestasComunes[Math.floor(Math.random() * respuestasComunes.length)];
+                    break;
+            }
+        }
+
+        // Guardamos en la memoria
         memoria[m.chat].push({ rol: 'Persona', texto: m.text });
         memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
         if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
         guardarMemoria(memoria);
 
-        // Usamos m.reply aquí también para evitar que se quede en "Esperando mensaje"
+        // Retraso humano
+        await new Promise(r => setTimeout(r, Math.floor(Math.random() * 1000) + 1000));
+
         await m.reply(respuesta); 
     } catch (e) { console.log('Error bot-amigos:', e); }
 
