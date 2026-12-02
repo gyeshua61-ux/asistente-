@@ -28,12 +28,10 @@ async function startBot() {
     
     let version;
     try {
-        // Obtiene la versión más reciente directamente de WhatsApp
         const v = await fetchLatestWaWebVersion();
         version = v.version;
         console.log("🌐 Usando versión de WhatsApp Web:", version.join("."));
     } catch (e) {
-        // Respaldo con una versión reciente conocida por funcionar
         version = [2, 3000, 1056616254]; 
         console.log("⚠️ No se pudo obtener la versión, usando respaldo:", version.join("."));
     }
@@ -43,14 +41,13 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.macOS("Chrome"), // La plataforma MACOS sigue siendo obligatoria
+        browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
         syncFullHistory: false,
     });
 
     sock.ev.on("creds.update", saveCreds);
-
     let pairingRequested = false;
 
     sock.ev.on("connection.update", async (update) => {
@@ -81,14 +78,27 @@ async function startBot() {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             console.log(`⚠️ Conexión cerrada. Código: ${statusCode}`);
             
-            if (statusCode === DisconnectReason.restartRequired) {
-                console.log("🔄 Reconectando...");
+            // 🚨 CORRECCIÓN CRÍTICA: Manejo del Error 401 (Sesión Inválida)
+            if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+                console.log("🚨 Error 401: La sesión es inválida. Borrando credenciales viejas...");
+                try {
+                    fs.rmSync('./auth_info', { recursive: true, force: true });
+                    console.log("🧹 Carpeta auth_info borrada exitosamente.");
+                } catch (e) {
+                    console.log("No se pudo borrar auth_info:", e.message);
+                }
+                console.log("🔄 Reiniciando en 3 segundos para generar un NUEVO código...");
+                setTimeout(() => startBot(), 3000);
+                
+            } else if (statusCode === DisconnectReason.restartRequired) {
+                console.log("🔄 Código aceptado. Reconectando para cargar sesión...");
                 setTimeout(() => startBot(), 2000); 
+                
             } else if (statusCode === 405) {
-                console.log("❌ Error 405: Versión rechazada. Deteniendo para no saturar.");
-                // No reintentar en bucle para evitar bloqueo de IP
-                process.exit(1); 
-            } else if (statusCode !== DisconnectReason.loggedOut) {
+                console.log("❌ Error 405: WhatsApp rechazó la conexión. Esperando 1 minuto...");
+                setTimeout(() => startBot(), 60000);
+                
+            } else {
                 console.log("🔄 Reintentando en 10s...");
                 setTimeout(() => startBot(), 10000);
             }
@@ -100,12 +110,12 @@ async function startBot() {
         if (!msg.message) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
-        
         console.log(`📩 Mensaje recibido: "${text}"`);
 
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
+        // Solo responde a comandos de menú si el mensaje es tuyo (fromMe)
         if (msg.key.fromMe) {
             const isMenuCommand = command && /^(menu|help|comandos)$/i.test(command);
             if (!isMenuCommand) return; 
