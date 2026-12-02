@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
+let sock = null; // 👈 Declaramos el socket de forma global
 
 const plugins = {};
 function cargarPlugins() {
@@ -24,6 +25,21 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
+    // 🚨 1. MATAR EL SOCKET ANTERIOR (Evita el error EBUSY y la acumulación)
+    if (sock) {
+        try {
+            sock.ev.removeAllListeners();
+            if (sock.ws) sock.ws.close();
+            console.log("🔌 Socket anterior cerrado correctamente.");
+        } catch (e) {
+            console.log("⚠️ Error cerrando socket anterior:", e.message);
+        }
+        sock = null;
+    }
+
+    // Esperamos 2 segundos para que el sistema operativo libere los archivos
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
     let version;
@@ -33,10 +49,10 @@ async function startBot() {
         console.log("🌐 Usando versión de WhatsApp Web:", version.join("."));
     } catch (e) {
         version = [2, 3000, 1056616254]; 
-        console.log("⚠️ No se pudo obtener la versión, usando respaldo:", version.join("."));
+        console.log("⚠️ Usando versión de respaldo:", version.join("."));
     }
 
-    const sock = makeWASocket({
+    sock = makeWASocket({
         version,
         auth: state,
         logger: pino({ level: "silent" }),
@@ -78,17 +94,38 @@ async function startBot() {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             console.log(`⚠️ Conexión cerrada. Código: ${statusCode}`);
             
-            // 🚨 CORRECCIÓN CRÍTICA: Manejo del Error 401 (Sesión Inválida)
+            // 🚨 2. MANEJO DEL ERROR 401 CON REINTENTOS DE BORRADO
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-                console.log("🚨 Error 401: La sesión es inválida. Borrando credenciales viejas...");
-                try {
-                    fs.rmSync('./auth_info', { recursive: true, force: true });
-                    console.log("🧹 Carpeta auth_info borrada exitosamente.");
-                } catch (e) {
-                    console.log("No se pudo borrar auth_info:", e.message);
+                console.log("🚨 Error 401: Sesión inválida. Iniciando limpieza...");
+                
+                // Cerramos el socket actual para liberar los archivos
+                if (sock) {
+                    try { sock.ev.removeAllListeners(); if(sock.ws) sock.ws.close(); } catch(e){}
+                    sock = null;
                 }
+
+                let borradoExitoso = false;
+                // Intentamos borrar la carpeta hasta 5 veces
+                for (let i = 1; i <= 5; i++) {
+                    try {
+                        fs.rmSync('./auth_info', { recursive: true, force: true });
+                        borradoExitoso = true;
+                        break; // Si borra bien, salimos del bucle
+                    } catch (e) {
+                        console.log(`⏳ Intento ${i}/5 de borrar auth_info falló (${e.code || e.message}). Esperando 1s...`);
+                        await new Promise(r => setTimeout(r, 1000));
+                    }
+                }
+
+                if (borradoExitoso) {
+                    console.log("🧹 Carpeta auth_info borrada exitosamente.");
+                } else {
+                    console.log("⚠️ No se pudo borrar auth_info automáticamente.");
+                }
+                
                 console.log("🔄 Reiniciando en 3 segundos para generar un NUEVO código...");
                 setTimeout(() => startBot(), 3000);
+                return;
                 
             } else if (statusCode === DisconnectReason.restartRequired) {
                 console.log("🔄 Código aceptado. Reconectando para cargar sesión...");
@@ -115,7 +152,6 @@ async function startBot() {
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
-        // Solo responde a comandos de menú si el mensaje es tuyo (fromMe)
         if (msg.key.fromMe) {
             const isMenuCommand = command && /^(menu|help|comandos)$/i.test(command);
             if (!isMenuCommand) return; 
