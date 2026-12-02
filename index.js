@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@whiskeysockets/baileys");
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
@@ -26,16 +26,10 @@ cargarPlugins();
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
-    let version;
-    try {
-        const v = await fetchLatestWaWebVersion();
-        version = v.version;
-    } catch (e) {
-        version = [2, 3000, 1023223821];
-    }
+    console.log("⏳ Iniciando conexión con WhatsApp...");
 
     const sock = makeWASocket({
-        version,
+        version: [2, 3000, 1023223821], 
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
@@ -51,6 +45,9 @@ async function startBot() {
 
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect, qr } = update;
+
+        if (qr) console.log("📸 QR recibido (generando código...)");
+        if (connection) console.log(`🔌 Estado de conexión: ${connection}`);
 
         if (qr && !pairingRequested && !sock.authState.creds.registered) {
             pairingRequested = true;
@@ -72,15 +69,13 @@ async function startBot() {
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
+            console.log(`⚠️ Conexión cerrada. Código: ${statusCode}`);
             
             if (statusCode === DisconnectReason.restartRequired) {
-                console.log("🔄 Código aceptado. Reconectando...");
+                console.log("🔄 Reconectando...");
                 setTimeout(() => startBot(), 2000); 
-            } else if (statusCode === 405) {
-                console.log("❌ Error 405. DETENIENDO BOT.");
-                process.exit(1);
             } else if (statusCode !== DisconnectReason.loggedOut) {
-                console.log(`⚠️ Cerrado (${statusCode}). Reintentando en 10s...`);
+                console.log("🔄 Reintentando en 10s...");
                 setTimeout(() => startBot(), 10000);
             }
         }
@@ -90,15 +85,17 @@ async function startBot() {
         const msg = upsert.messages[0];
         if (!msg.message) return;
 
+        // CORREGIDO AQUÍ: extendedTextMessage
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        
+        console.log(`📩 Mensaje recibido: "${text}"`);
+
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
-        // 🚨 LA REGLA DE ORO (Como lo hace Luna) 🚨
         if (msg.key.fromMe) {
-            // Si el mensaje es tuyo, SOLO lo dejamos pasar si es un comando de menú.
             const isMenuCommand = command && /^(menu|help|comandos)$/i.test(command);
-            if (!isMenuCommand) return; // Si es ".hola" o un mensaje normal, lo ignoramos.
+            if (!isMenuCommand) return; 
         }
 
         const chat = msg.key.remoteJid;
@@ -113,7 +110,7 @@ async function startBot() {
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
-                    if (m.fromMe) continue; // Evita que el modo amigos/empresa responda en tu chat propio
+                    if (m.fromMe) continue; 
                     const detener = await plugin.before(m, { conn: sock });
                     if (detener === true) return;
                 } catch (e) { console.log("Error before " + name + ": " + e.message); }
