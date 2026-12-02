@@ -10,10 +10,7 @@ function leerDBAmigos() {
     if (fs.existsSync(DB_AMIGOS)) {
         try { 
             let data = JSON.parse(fs.readFileSync(DB_AMIGOS, 'utf-8')); 
-            return { 
-                activados: data.activados || [], 
-                desactivados: data.desactivados || [] 
-            };
+            return { activados: data.activados || [], desactivados: data.desactivados || [] };
         } catch (e) { return { activados: [], desactivados: [] }; }
     }
     return { activados: [], desactivados: [] };
@@ -21,7 +18,6 @@ function leerDBAmigos() {
 function guardarDBAmigos(db) {
     try { fs.writeFileSync(DB_AMIGOS, JSON.stringify(db, null, 2)); } catch (e) {}
 }
-
 function leerMemoria() {
     if (fs.existsSync(MEMORIA_AMIGOS)) {
         try { return JSON.parse(fs.readFileSync(MEMORIA_AMIGOS, 'utf-8')); } catch (e) { return {}; }
@@ -36,7 +32,7 @@ function guardarMemoria(memoria) {
 let handler = async (m, { conn, text, command }) => {
     let dbAmigos = leerDBAmigos();
     
-    // 🔥 ESTA LÍNEA ATRAPA EL NÚMERO AUNQUE TENGA CORCHETES O ESPACIOS 🔥
+    // 🛠️ MAGIA AQUÍ: Extrae solo los números del texto, ignorando corchetes y espacios
     let numeroMatch = text ? text.match(/\d+/) : null;
     let numero = numeroMatch ? numeroMatch[0] : null;
 
@@ -58,13 +54,12 @@ let handler = async (m, { conn, text, command }) => {
     }
 };
 
-// 2. DETECTOR DE MENSAJES
+// 2. DETECTOR DE MENSAJES (Para los números desconocidos)
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
 
     let dbAmigos = leerDBAmigos();
-    
     if (dbAmigos.desactivados.includes(m.chat)) return false;
 
     if (!dbAmigos.activados.includes(m.chat)) {
