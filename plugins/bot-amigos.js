@@ -40,7 +40,15 @@ let handler = async (m, { text, command }) => {
         if (!dbAmigos.activados.includes(jid)) dbAmigos.activados.push(jid);
         dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== jid);
         guardarDBAmigos(dbAmigos);
-        return m.reply(`💬 *Modo Amigos Activado* para +${numero}. El bot le responderá.`);
+        
+        // 🔥 LIMPIAMOS LA MEMORIA DE ESE CHAT PARA QUE RECIBA LA BIENVENIDA 🔥
+        let memoria = leerMemoria();
+        if (memoria[jid]) {
+            delete memoria[jid]; 
+            guardarMemoria(memoria);
+        }
+
+        return m.reply(`💬 *Modo Amigos Activado* para +${numero}. El bot le responderá y se presentará como asistente.`);
     }
 
     if (command === 'desactivar-amigo') {
@@ -76,6 +84,10 @@ handler.before = async function (m, { conn }) {
     try {
         let memoria = leerMemoria();
         if (!memoria[m.chat]) memoria[m.chat] = [];
+        
+        // 🔥 VERIFICAMOS SI ES EL PRIMER MENSAJE PARA PRESENTARSE 🔥
+        let esPrimerMensaje = memoria[m.chat].length === 0;
+
         let historial = memoria[m.chat].slice(-8).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
         let instruccion = `Eres Aura, pero en un modo muy relajado y amigable. Estás hablando con un amigo, familiar o alguien nuevo que te escribe. No uses lenguaje corporativo, no ofrezcas catálogos, no vendas nada. Sé natural, usa emojis si quieres, responde de forma corta y casual. 
@@ -83,7 +95,7 @@ Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
 
         let respuesta = null;
 
-        // 🔥 INTENTO CON LAS APIS DE INTELIGENCIA ARTIFICIAL 🔥
+        // INTENTO CON LAS APIS DE INTELIGENCIA ARTIFICIAL
         const apiUrls = [
             `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(instruccion)}`,
             `https://api.betabotz.eu.org/api/search/openai?text=${encodeURIComponent(instruccion)}`
@@ -107,10 +119,9 @@ Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
             } catch (e) {}
         }
 
-        // 🔥 SI TODAS LAS APIS FALLAN, ENTRA EL DICCIONARIO INTELIGENTE 🔥
+        // DICCIONARIO SI LAS APIS FALLAN
         if (!respuesta) {
             let textoUsuario = m.text.toLowerCase();
-            
             const diccionarioRespaldo = {
                 saludos: ["hola", "buenas", "saludos", "q tal", "qué tal", "hey"],
                 bien: ["bien", "excelente", "genial", "todo bien"],
@@ -122,7 +133,6 @@ Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
                 comer: ["comer", "comida", "hambre"],
                 risa: ["jaja", "jeje", "risa", "lol", "xd"]
             };
-
             const respuestasComunes = [
                 "¡Uy! Ahorita ando un poco desconectada, pero en cuanto pueda te leo. 🙏",
                 "Se me cruzaron los cables un segundo, ¿qué me decías? 😅",
@@ -130,7 +140,6 @@ Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
                 "¡Ay! Ando con mala señal por aquí. Repíteme eso, porfa. 📡"
             ];
 
-            // Buscamos si el mensaje del usuario tiene alguna palabra clave
             let categoriaEncontrada = null;
             for (let categoria in diccionarioRespaldo) {
                 if (diccionarioRespaldo[categoria].some(palabra => textoUsuario.includes(palabra))) {
@@ -139,40 +148,26 @@ Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
                 }
             }
 
-            // Respondemos según la categoría encontrada
             switch (categoriaEncontrada) {
-                case 'saludos':
-                    respuesta = ["¡Hola! ¿Cómo estás?", "¡Buenas! ¿Qué cuentas?", "¡Hola! Qué bueno saber de ti. 😊"][Math.floor(Math.random() * 3)];
-                    break;
-                case 'bien':
-                    respuesta = ["¡Me alegro mucho!", "Qué bueno, yo aquí ando.", "Excelente, ¿y qué más? ✨"][Math.floor(Math.random() * 3)];
-                    break;
-                case 'mal':
-                    respuesta = ["Lo siento mucho. ¿Qué pasó?", "Uy, ¿necesitas hablar?", "Espero que todo mejore pronto. 🙏"][Math.floor(Math.random() * 3)];
-                    break;
-                case 'haces':
-                    respuesta = ["Aquí ando, existiendo virtualmente jaja. ¿Y tú?", "Pensando en cómo responder mensajes 😅, ¿tú qué haces?"][Math.floor(Math.random() * 2)];
-                    break;
-                case 'gracias':
-                    respuesta = ["¡De nada!", "Para eso estoy.", "Un placer ayudarte. 🤝"][Math.floor(Math.random() * 3)];
-                    break;
-                case 'adios':
-                    respuesta = ["¡Nos vemos luego!", "Cuídate mucho.", "¡Hasta pronto! 👋"][Math.floor(Math.random() * 3)];
-                    break;
-                case 'amor':
-                    respuesta = ["¡Aww, gracias! Aquí andamos.", "Eso es muy lindo de tu parte. ❤️"][Math.floor(Math.random() * 2)];
-                    break;
-                case 'comer':
-                    respuesta = ["¡Uy, me dio hambre! ¿Qué vas a comer?", "¡Provecho! 🍔"][Math.floor(Math.random() * 2)];
-                    break;
-                case 'risa':
-                    respuesta = ["Jajaja 😂", "Me alegra verte reír.", "Jajaja, qué bueno."][Math.floor(Math.random() * 3)];
-                    break;
-                default:
-                    // Si no coincide con ninguna palabra, usa las respuestas comunes
-                    respuesta = respuestasComunes[Math.floor(Math.random() * respuestasComunes.length)];
-                    break;
+                case 'saludos': respuesta = ["¡Hola! ¿Cómo estás?", "¡Buenas! ¿Qué cuentas?", "¡Hola! Qué bueno saber de ti. 😊"][Math.floor(Math.random() * 3)]; break;
+                case 'bien': respuesta = ["¡Me alegro mucho!", "Qué bueno, yo aquí ando.", "Excelente, ¿y qué más? ✨"][Math.floor(Math.random() * 3)]; break;
+                case 'mal': respuesta = ["Lo siento mucho. ¿Qué pasó?", "Uy, ¿necesitas hablar?", "Espero que todo mejore pronto. 🙏"][Math.floor(Math.random() * 3)]; break;
+                case 'haces': respuesta = ["Aquí ando, existiendo virtualmente jaja. ¿Y tú?", "Pensando en cómo responder mensajes 😅, ¿tú qué haces?"][Math.floor(Math.random() * 2)]; break;
+                case 'gracias': respuesta = ["¡De nada!", "Para eso estoy.", "Un placer ayudarte. 🤝"][Math.floor(Math.random() * 3)]; break;
+                case 'adios': respuesta = ["¡Nos vemos luego!", "Cuídate mucho.", "¡Hasta pronto! 👋"][Math.floor(Math.random() * 3)]; break;
+                case 'amor': respuesta = ["¡Aww, gracias! Aquí andamos.", "Eso es muy lindo de tu parte. ❤️"][Math.floor(Math.random() * 2)]; break;
+                case 'comer': respuesta = ["¡Uy, me dio hambre! ¿Qué vas a comer?", "¡Provecho! 🍔"][Math.floor(Math.random() * 2)]; break;
+                case 'risa': respuesta = ["Jajaja 😂", "Me alegra verte reír.", "Jajaja, qué bueno."][Math.floor(Math.random() * 3)]; break;
+                default: respuesta = respuestasComunes[Math.floor(Math.random() * respuestasComunes.length)]; break;
             }
+        }
+
+        // 🔥 AGREGAMOS LA FIRMA AL FINAL SIEMPRE 🔥
+        respuesta += "\n\n_🤖 Aura - Asistente Virtual_";
+
+        // 🔥 SI ES EL PRIMER MENSAJE, AGREGAMOS EL SALUDO AL PRINCIPIO 🔥
+        if (esPrimerMensaje) {
+            respuesta = "¡Hola! 👋 Soy un asistente virtual de confianza. Te estaré respondiendo en nombre de mi dueño. 😊\n\n" + respuesta;
         }
 
         // Guardamos en la memoria
