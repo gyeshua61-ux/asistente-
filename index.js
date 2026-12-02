@@ -24,8 +24,6 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
-    // NOTA: Se eliminó el bloque que borraba auth_info para proteger la sesión en el Volumen.
-
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
     let version;
@@ -41,7 +39,7 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.macOS("Chrome"), // Vital para evitar error 405
+        browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
         syncFullHistory: false,
@@ -54,7 +52,6 @@ async function startBot() {
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect, qr } = update;
 
-        // Pide el código solo cuando WhatsApp da la señal (qr)
         if (qr && !pairingRequested && !sock.authState.creds.registered) {
             pairingRequested = true;
             try {
@@ -63,7 +60,6 @@ async function startBot() {
                 console.log("=========================================");
                 console.log("🔑 TU CÓDIGO DE VINCULACIÓN:", code);
                 console.log("=========================================");
-                console.log("👉 TIENES 60 SEGUNDOS PARA INGRESARLO EN WHATSAPP.");
             } catch (error) {
                 console.log("❌ Error pidiendo código:", error.message);
                 pairingRequested = false;
@@ -72,49 +68,58 @@ async function startBot() {
 
         if (connection === "open") {
             console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
-            console.log("🎉 Aura está despierta y lista para recibir mensajes.");
         }
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             
             if (statusCode === DisconnectReason.restartRequired) {
-                console.log("🔄 Código aceptado. Reconectando para cargar la sesión completa...");
+                console.log("🔄 Código aceptado. Reconectando...");
                 setTimeout(() => startBot(), 2000); 
             } else if (statusCode === 405) {
-                console.log("❌ Error 405: WhatsApp rechazó la conexión. DETENIENDO BOT PARA NO BANEAR LA IP.");
+                console.log("❌ Error 405. DETENIENDO BOT.");
                 process.exit(1);
             } else if (statusCode !== DisconnectReason.loggedOut) {
-                console.log(`⚠️ Conexión cerrada (Código: ${statusCode}). Reintentando en 10s...`);
+                console.log(`⚠️ Cerrado (${statusCode}). Reintentando en 10s...`);
                 setTimeout(() => startBot(), 10000);
-            } else {
-                console.log("✅ Sesión cerrada o bot ya vinculado.");
             }
         }
     });
 
     sock.ev.on("messages.upsert", async (upsert) => {
         const msg = upsert.messages[0];
-        if (!msg.message || msg.key.fromMe) return;
+        if (!msg.message) return;
+
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        const prefixMatch = text.match(/^[.#/!](\w+)/i);
+        const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
+
+        // 🚨 LA REGLA DE ORO (Como lo hace Luna) 🚨
+        if (msg.key.fromMe) {
+            // Si el mensaje es tuyo, SOLO lo dejamos pasar si es un comando de menú.
+            const isMenuCommand = command && /^(menu|help|comandos)$/i.test(command);
+            if (!isMenuCommand) return; // Si es ".hola" o un mensaje normal, lo ignoramos.
+        }
+
         const chat = msg.key.remoteJid;
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
+        
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             reply: (t) => sock.sendMessage(chat, { text: t }, { quoted: msg }),
         };
-        const prefixMatch = text.match(/^[.#/!](\w+)/i);
-        const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
         
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
+                    if (m.fromMe) continue; // Evita que el modo amigos/empresa responda en tu chat propio
                     const detener = await plugin.before(m, { conn: sock });
                     if (detener === true) return;
                 } catch (e) { console.log("Error before " + name + ": " + e.message); }
             }
         }
+        
         if (command) {
             for (const [name, plugin] of Object.entries(plugins)) {
                 if (plugin.command && plugin.command.test(command)) {
@@ -129,5 +134,3 @@ async function startBot() {
 }
 
 startBot();
-
-
