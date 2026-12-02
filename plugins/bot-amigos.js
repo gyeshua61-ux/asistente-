@@ -6,7 +6,6 @@ const DB_AMIGOS = './db_amigos.json';
 const DB_EMPRESA = './db_empresa.json'; 
 const MEMORIA_AMIGOS = './memoria_amigos.json';
 
-// Base de datos con dos listas: Activados y Desactivados
 function leerDBAmigos() {
     if (fs.existsSync(DB_AMIGOS)) {
         try { 
@@ -33,25 +32,27 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS (Para activar o desactivar manualmente)
+// 1. COMANDOS
 let handler = async (m, { conn, text, command }) => {
     let dbAmigos = leerDBAmigos();
-    let args = text ? text.trim().split(' ') : [];
-    let numero = args[0] ? args[0].replace(/\D/g, '') : null;
+    
+    // 🔥 ESTA LÍNEA ATRAPA EL NÚMERO AUNQUE TENGA CORCHETES O ESPACIOS 🔥
+    let numeroMatch = text ? text.match(/\d+/) : null;
+    let numero = numeroMatch ? numeroMatch[0] : null;
 
-    if (!numero) return m.reply('⚠️ Debes especificar un número. Ejemplo: *.activar-amigo 584121234567*');
+    if (!numero) return m.reply(`⚠️ Debes especificar un número. Ejemplo: *${command} 584121234567*`);
     let jid = numero + '@s.whatsapp.net';
 
     if (command === 'activar-amigo') {
         if (!dbAmigos.activados.includes(jid)) dbAmigos.activados.push(jid);
-        dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== jid); // Lo quitamos de bloqueados
+        dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== jid);
         guardarDBAmigos(dbAmigos);
         return m.reply(`💬 *Modo Amigos Activado* para +${numero}. El bot le responderá.`);
     }
 
     if (command === 'desactivar-amigo') {
         if (!dbAmigos.desactivados.includes(jid)) dbAmigos.desactivados.push(jid);
-        dbAmigos.activados = dbAmigos.activados.filter(c => c !== jid); // Lo quitamos de activados
+        dbAmigos.activados = dbAmigos.activados.filter(c => c !== jid);
         guardarDBAmigos(dbAmigos);
         return m.reply(`🛑 *Modo Amigos Desactivado* para +${numero}. El bot lo ignorará.`);
     }
@@ -64,24 +65,14 @@ handler.before = async function (m, { conn }) {
 
     let dbAmigos = leerDBAmigos();
     
-    // Si está en la lista de desactivados manualmente, ignorar
     if (dbAmigos.desactivados.includes(m.chat)) return false;
 
-    // Si NO está en la lista de activados, revisamos si es un contacto guardado
     if (!dbAmigos.activados.includes(m.chat)) {
-        
-        // Aquí comprobamos si el número está guardado en la agenda del bot
-        // Baileys guarda los contactos en conn.store.contacts
         let contacto = conn.store?.contacts?.[m.chat];
         let estaGuardado = contacto?.name || contacto?.verifiedName; 
-        
-        // Si ES un contacto guardado y NO lo activaste, el bot NO responde
         if (estaGuardado) return false;
-        
-        // Si NO está guardado (es un número desconocido nuevo), el bot SÍ responde (pasa al código de abajo)
     }
 
-    // Verificamos que no esté en la lista de la empresa por error
     let dbEmpresa = { clientes: [] };
     if (fs.existsSync(DB_EMPRESA)) {
         try { dbEmpresa = JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) {}
