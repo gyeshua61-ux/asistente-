@@ -28,13 +28,12 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS
-let handler = async (m, { conn, text, command }) => {
+// 1. COMANDOS (Igual de simple que el de empresa)
+let handler = async (m, { text, command }) => {
     let dbAmigos = leerDBAmigos();
     
-    // 🛠️ MAGIA AQUÍ: Extrae solo los números del texto, ignorando corchetes y espacios
-    let numeroMatch = text ? text.match(/\d+/) : null;
-    let numero = numeroMatch ? numeroMatch[0] : null;
+    // Limpia el texto dejando solo números, sin importar si tiene corchetes o espacios
+    let numero = text ? text.replace(/[^0-9]/g, '') : null;
 
     if (!numero) return m.reply(`⚠️ Debes especificar un número. Ejemplo: *${command} 584121234567*`);
     let jid = numero + '@s.whatsapp.net';
@@ -54,7 +53,7 @@ let handler = async (m, { conn, text, command }) => {
     }
 };
 
-// 2. DETECTOR DE MENSAJES (Para los números desconocidos)
+// 2. DETECTOR DE MENSAJES (Para los desconocidos)
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
@@ -62,10 +61,13 @@ handler.before = async function (m, { conn }) {
     let dbAmigos = leerDBAmigos();
     if (dbAmigos.desactivados.includes(m.chat)) return false;
 
+    // Si no está en la lista de activados, verificamos si es un contacto guardado
     if (!dbAmigos.activados.includes(m.chat)) {
-        let contacto = conn.store?.contacts?.[m.chat];
-        let estaGuardado = contacto?.name || contacto?.verifiedName; 
-        if (estaGuardado) return false;
+        try {
+            let contacto = conn.store?.contacts?.[m.chat];
+            let estaGuardado = contacto?.name || contacto?.verifiedName; 
+            if (estaGuardado) return false;
+        } catch (e) {} // Si falla la lectura de contactos, lo dejamos pasar
     }
 
     let dbEmpresa = { clientes: [] };
@@ -97,7 +99,8 @@ Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
         if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
         guardarMemoria(memoria);
 
-        await conn.sendMessage(m.chat, { text: respuesta }, { quoted: m });
+        // Usamos m.reply aquí también para evitar que se quede en "Esperando mensaje"
+        await m.reply(respuesta); 
     } catch (e) { console.log('Error bot-amigos:', e); }
 
     return true; 
