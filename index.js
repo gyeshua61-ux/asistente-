@@ -25,32 +25,20 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
-    if (sock) {
-        try { sock.ev.removeAllListeners(); if (sock.ws) sock.ws.close(); } catch (e) {}
-        sock = null;
-    }
+    if (sock) { try { sock.ev.removeAllListeners(); if (sock.ws) sock.ws.close(); } catch (e) {} sock = null; }
     await new Promise(resolve => setTimeout(resolve, 2000));
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
     let version;
-    try {
-        const v = await fetchLatestWaWebVersion();
-        version = v.version;
-    } catch (e) {
-        version = [2, 3000, 1056616254]; 
-    }
+    try { const v = await fetchLatestWaWebVersion(); version = v.version; } catch (e) { version = [2, 3000, 1056616254]; }
 
     sock = makeWASocket({
-        version,
-        auth: state,
-        logger: pino({ level: "silent" }), // Silencia los logs de Baileys para no saturar Railway
-        printQRInTerminal: false,
-        browser: Browsers.macOS("Chrome"),
-        connectTimeoutMs: 60000,
-        keepAliveIntervalMs: 30000,
-        syncFullHistory: false, // No descargar historial
-        shouldSyncHistoryMessage: () => false, // Filtro extra para ignorar historial
+        version, auth: state, logger: pino({ level: "silent" }),
+        printQRInTerminal: false, browser: Browsers.macOS("Chrome"),
+        connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
+        syncFullHistory: false, 
+        shouldSyncHistoryMessage: () => false, 
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -58,9 +46,7 @@ async function startBot() {
 
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect, qr } = update;
-
-        if (qr) console.log("📸 QR recibido...");
-        if (connection) console.log(`🔌 Estado de conexión: ${connection}`);
+        if (connection) console.log(`🔌 Estado: ${connection}`);
 
         if (qr && !pairingRequested && !sock.authState.creds.registered) {
             pairingRequested = true;
@@ -68,56 +54,37 @@ async function startBot() {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
                 const code = await sock.requestPairingCode(cleanNumber);
                 console.log("🔑 CÓDIGO:", code);
-            } catch (error) {
-                pairingRequested = false;
-            }
+            } catch (error) { pairingRequested = false; }
         }
 
-        if (connection === "open") {
-            console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
-        }
+        if (connection === "open") console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
-            console.log(`⚠️ Conexión cerrada. Código: ${statusCode}`);
-            
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-                console.log("🚨 Error 401: Sesión inválida. Borrando...");
-                if (sock) { try { sock.ev.removeAllListeners(); if(sock.ws) sock.ws.close(); } catch(e){} sock = null; }
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
                 setTimeout(() => startBot(), 3000);
-                return;
             } else if (statusCode === DisconnectReason.restartRequired) {
                 setTimeout(() => startBot(), 2000); 
-            } else if (statusCode === 405) {
-                setTimeout(() => startBot(), 60000);
-            } else {
-                setTimeout(() => startBot(), 10000);
-            }
+            } else { setTimeout(() => startBot(), 10000); }
         }
     });
 
     sock.ev.on("messages.upsert", async (upsert) => {
-        // 🚨 FILTRO EXTREMO: Solo procesar mensajes NUEVOS (notify)
         if (upsert.type !== "notify") return; 
-
         const msg = upsert.messages[0];
         if (!msg.message) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
-        
-        // Ignorar mensajes vacíos o sin texto
         if (!text) return; 
 
-        console.log(`📩 Mensaje NUEVO: "${text}"`);
-
+        // 🚨 FILTRO EXTREMO: Si no es un comando, ignóralo. (Evita saturación).
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
-        const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
+        if (!prefixMatch) return; // Si no hay prefijo, ni siquiera lo procesa.
 
-        if (msg.key.fromMe) {
-            const isMenuCommand = command && /^(menu|help|comandos)$/i.test(command);
-            if (!isMenuCommand) return; 
-        }
+        console.log(`📩 Comando recibido: "${text}"`);
+
+        const command = prefixMatch[1].toLowerCase();
 
         const chat = msg.key.remoteJid;
         const isGroup = chat.endsWith("@g.us");
@@ -138,17 +105,14 @@ async function startBot() {
             }
         }
         
-        if (command) {
-            for (const [name, plugin] of Object.entries(plugins)) {
-                if (plugin.command && plugin.command.test(command)) {
-                    try {
-                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!]\w+\s*/i, ""), command, usedPrefix: "." });
-                    } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
-                    return;
-                }
+        for (const [name, plugin] of Object.entries(plugins)) {
+            if (plugin.command && plugin.command.test(command)) {
+                try {
+                    await plugin(m, { conn: sock, text: text.replace(/^[.#/!]\w+\s*/i, ""), command, usedPrefix: "." });
+                } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
+                return;
             }
         }
     });
 }
-
 startBot();
