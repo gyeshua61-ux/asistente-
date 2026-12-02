@@ -13,9 +13,9 @@ _Estas son las funciones que tengo activas:_
 • ${usedPrefix}catalogo
    _Muestra la lista de productos._
 • ${usedPrefix}precio [producto]
-   _Muestra los detalles y link de un producto._
-• ${usedPrefix}agregar [nombre] | [precio] | [link] | [desc]
-   _Añade un producto nuevo al catálogo._
+   _Muestra los detalles de un producto._
+• ${usedPrefix}agregar [nombre] | [precio] | [link]
+   _Añade un producto nuevo._
 
 *🛡️ MODERACIÓN DE GRUPOS*
 • ${usedPrefix}guardian on / off
@@ -24,18 +24,12 @@ _Estas son las funciones que tengo activas:_
    _Muestra el top 10 de los más activos en el grupo._
 
 *💬 MODO AMIGOS*
-• _No necesitas comandos. Solo háblame normal en privado y te responderé como una amiga._
+• _No necesitas comandos. Solo háblame normal en privado._
 
-*Recuerda que puedes usar los prefijos:* \`.\`, \`#\`, \`/\` o \`!\`
+*Recuerda que puedes usar:* \`.\`, \`#\`, \`/\` o \`!\`
 `;
 
-    // Aquí ya está tu enlace de Postimg integrado
-    const enlaceDeLaImagen = 'https://i.postimg.cc/FHLkDKYS/image-16c.jpg'; 
-
-    await conn.sendMessage(m.chat, { 
-        image: { url: enlaceDeLaImagen }, 
-        caption: menu.trim() 
-    }, { quoted: m });
+    await conn.sendMessage(m.chat, { text: menu.trim() }, { quoted: m });
 };
 
 handler.command = /^(menu|help|comandos)$/i;
