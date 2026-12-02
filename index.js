@@ -82,29 +82,26 @@ async function startBot() {
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
         
-        // Creamos el objeto "m" con los datos del mensaje
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             reply: (t) => sock.sendMessage(chat, { text: t }, { quoted: msg }),
         };
         
-        // Extraemos el comando si tiene prefijo (. # / !)
         const prefixMatch = text.match(/^[.#/!](\w+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
         // 1. EJECUTAR LOS "BEFORE" (MODO AMIGOS, EMPRESA, GUARDIAN)
-        // Se ejecutan SIEMPRE, incluso si no hay prefijo, para que la IA responda a chats normales.
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
                     if (m.fromMe) continue; 
                     const detener = await plugin.before(m, { conn: sock });
-                    if (detener === true) return; // Si el plugin respondió, frena el proceso aquí
+                    if (detener === true) return; 
                 } catch (e) { console.log("Error before " + name + ": " + e.message); }
             }
         }
         
-        // 2. EJECUTAR COMANDOS (SOLO SI TIENE PREFIJO)
+        // 2. EJECUTAR COMANDOS (SI TIENE PREFIJO)
         if (command) {
             console.log(`📩 Comando recibido: "${text}"`);
             for (const [name, plugin] of Object.entries(plugins)) {
@@ -119,4 +116,3 @@ async function startBot() {
     });
 }
 startBot();
-                        
