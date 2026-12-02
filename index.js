@@ -24,11 +24,7 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
-    // Borramos auth_info SOLO al arrancar el proceso por primera vez (no en cada reconexión)
-    if (!fs.existsSync('./iniciado')) {
-        try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-        fs.writeFileSync('./iniciado', 'ok');
-    }
+    // NOTA: Se eliminó el bloque que borraba auth_info para proteger la sesión en el Volumen.
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
@@ -45,7 +41,7 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.macOS("Chrome"), // CORREGIDO AQUÍ (macOS con OS en mayúscula)
+        browser: Browsers.macOS("Chrome"), // Vital para evitar error 405
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
         syncFullHistory: false,
@@ -58,7 +54,7 @@ async function startBot() {
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect, qr } = update;
 
-        // PEDIMOS EL CÓDIGO SOLO CUANDO LLEGA EL PRIMER 'QR'
+        // Pide el código solo cuando WhatsApp da la señal (qr)
         if (qr && !pairingRequested && !sock.authState.creds.registered) {
             pairingRequested = true;
             try {
@@ -133,4 +129,5 @@ async function startBot() {
 }
 
 startBot();
+
 
