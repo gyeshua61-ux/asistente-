@@ -87,7 +87,8 @@ async function startBot() {
             reply: (t) => sock.sendMessage(chat, { text: t }, { quoted: msg }),
         };
         
-        const prefixMatch = text.match(/^[.#/!](\w+)/i);
+        // 🔥 AQUÍ ESTÁ EL ARREGLO 1: Añadimos el guion (-) a la búsqueda del comando
+        const prefixMatch = text.match(/^[.#/!]([a-zA-Z0-9_-]+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
         // 1. EJECUTAR LOS "BEFORE" (MODO AMIGOS, EMPRESA, GUARDIAN)
@@ -107,7 +108,8 @@ async function startBot() {
             for (const [name, plugin] of Object.entries(plugins)) {
                 if (plugin.command && plugin.command.test(command)) {
                     try {
-                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!]\w+\s*/i, ""), command, usedPrefix: "." });
+                        // 🔥 AQUÍ ESTÁ EL ARREGLO 2: Añadimos el guion (-) para que borre bien el comando y deje solo el número
+                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!][a-zA-Z0-9_-]+\s*/i, ""), command, usedPrefix: "." });
                     } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
                     return;
                 }
