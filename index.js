@@ -24,7 +24,7 @@ function cargarPlugins() {
 cargarPlugins();
 
 async function startBot() {
-    // NOTA: Borramos auth_info SOLO al arrancar el proceso por primera vez (no en cada reconexión)
+    // Borramos auth_info SOLO al arrancar el proceso por primera vez (no en cada reconexión)
     if (!fs.existsSync('./iniciado')) {
         try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
         fs.writeFileSync('./iniciado', 'ok');
@@ -45,7 +45,7 @@ async function startBot() {
         auth: state,
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        browser: Browsers.macos("Chrome"), // OBLIGATORIO: macOS evita el error 405
+        browser: Browsers.macOS("Chrome"), // CORREGIDO AQUÍ (macOS con OS en mayúscula)
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
         syncFullHistory: false,
@@ -67,7 +67,7 @@ async function startBot() {
                 console.log("=========================================");
                 console.log("🔑 TU CÓDIGO DE VINCULACIÓN:", code);
                 console.log("=========================================");
-                console.log("👉 TIENES 60 SEGUNDOS PARA INGRESARLO.");
+                console.log("👉 TIENES 60 SEGUNDOS PARA INGRESARLO EN WHATSAPP.");
             } catch (error) {
                 console.log("❌ Error pidiendo código:", error.message);
                 pairingRequested = false;
@@ -76,23 +76,23 @@ async function startBot() {
 
         if (connection === "open") {
             console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
-            console.log("🎉 Aura está despierta y lista.");
+            console.log("🎉 Aura está despierta y lista para recibir mensajes.");
         }
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             
             if (statusCode === DisconnectReason.restartRequired) {
-                console.log("🔄 Código aceptado. Reconectando...");
+                console.log("🔄 Código aceptado. Reconectando para cargar la sesión completa...");
                 setTimeout(() => startBot(), 2000); 
             } else if (statusCode === 405) {
-                console.log("❌ Error 405: WhatsApp rechazó la conexión. DETENIENDO BOT PARA NO BANEAR IP.");
-                // No reconectamos en bucle si hay 405.
+                console.log("❌ Error 405: WhatsApp rechazó la conexión. DETENIENDO BOT PARA NO BANEAR LA IP.");
+                process.exit(1);
             } else if (statusCode !== DisconnectReason.loggedOut) {
-                console.log(`⚠️ Cerrado (${statusCode}). Reintentando en 10s...`);
+                console.log(`⚠️ Conexión cerrada (Código: ${statusCode}). Reintentando en 10s...`);
                 setTimeout(() => startBot(), 10000);
             } else {
-                console.log("✅ Sesión cerrada.");
+                console.log("✅ Sesión cerrada o bot ya vinculado.");
             }
         }
     });
@@ -133,3 +133,4 @@ async function startBot() {
 }
 
 startBot();
+
