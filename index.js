@@ -78,41 +78,45 @@ async function startBot() {
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         if (!text) return; 
 
-        // 🚨 FILTRO EXTREMO: Si no es un comando, ignóralo. (Evita saturación).
-        const prefixMatch = text.match(/^[.#/!](\w+)/i);
-        if (!prefixMatch) return; // Si no hay prefijo, ni siquiera lo procesa.
-
-        console.log(`📩 Comando recibido: "${text}"`);
-
-        const command = prefixMatch[1].toLowerCase();
-
         const chat = msg.key.remoteJid;
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
         
+        // Creamos el objeto "m" con los datos del mensaje
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             reply: (t) => sock.sendMessage(chat, { text: t }, { quoted: msg }),
         };
         
+        // Extraemos el comando si tiene prefijo (. # / !)
+        const prefixMatch = text.match(/^[.#/!](\w+)/i);
+        const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
+
+        // 1. EJECUTAR LOS "BEFORE" (MODO AMIGOS, EMPRESA, GUARDIAN)
+        // Se ejecutan SIEMPRE, incluso si no hay prefijo, para que la IA responda a chats normales.
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
                     if (m.fromMe) continue; 
                     const detener = await plugin.before(m, { conn: sock });
-                    if (detener === true) return;
+                    if (detener === true) return; // Si el plugin respondió, frena el proceso aquí
                 } catch (e) { console.log("Error before " + name + ": " + e.message); }
             }
         }
         
-        for (const [name, plugin] of Object.entries(plugins)) {
-            if (plugin.command && plugin.command.test(command)) {
-                try {
-                    await plugin(m, { conn: sock, text: text.replace(/^[.#/!]\w+\s*/i, ""), command, usedPrefix: "." });
-                } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
-                return;
+        // 2. EJECUTAR COMANDOS (SOLO SI TIENE PREFIJO)
+        if (command) {
+            console.log(`📩 Comando recibido: "${text}"`);
+            for (const [name, plugin] of Object.entries(plugins)) {
+                if (plugin.command && plugin.command.test(command)) {
+                    try {
+                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!]\w+\s*/i, ""), command, usedPrefix: "." });
+                    } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
+                    return;
+                }
             }
         }
     });
 }
 startBot();
+                        
