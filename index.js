@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@whiskeysockets/baileys");
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@vinzsocket/baileys");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
@@ -63,15 +63,15 @@ async function startBot() {
         const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        // La librería parcheada ahora maneja internamente la espera a que el servidor esté listo.
-        // Solo pedimos el código cuando la conexión está en 'connecting'.
+        // Solución al error 428/401: Pedir el código cuando esté 'connecting' y esperar un poco
         if (connection === "connecting" && !sock.authState.creds.registered && !pairingCodeRequested) {
             pairingCodeRequested = true;
             try {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
-                console.log("⏳ Solicitando código de emparejamiento...");
-                // Un pequeño delay para que el socket termine de inicializarse
-                await new Promise(r => setTimeout(r, 3000)); 
+                console.log("⏳ Preparando conexión con WhatsApp...");
+                
+                // Delay de 5 segundos para que WhatsApp asimile la conexión antes de pedir el código
+                await new Promise(r => setTimeout(r, 5000)); 
                 
                 const code = await sock.requestPairingCode(cleanNumber);
                 console.log("==================================================");
@@ -98,9 +98,9 @@ async function startBot() {
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log("⚠️ Sesión inválida (401). Borrando auth_info.");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-                setTimeout(() => startBot(), 20000);
+                setTimeout(() => startBot(), 15000);
             } 
-            else if (statusCode === 515) { // restartRequired
+            else if (statusCode === 515) {
                 console.log("🔄 Código 515: Emparejamiento aceptado. Reconectando...");
                 intentosFallidos = 0; 
                 setTimeout(() => startBot(), 3000);
@@ -118,7 +118,7 @@ async function startBot() {
         }
     });
 
-    // ... (El resto de tu código de messages.upsert y group-participants.update se mantiene igual) ...
+    // --- LÓGICA DE MENSAJES Y PLUGINS ---
     sock.ev.on("messages.upsert", async (upsert) => {
         if (upsert.type !== "notify") return; 
         const msg = upsert.messages[0];
@@ -166,6 +166,7 @@ async function startBot() {
         }
     });
 
+    // --- LÓGICA DE GRUPOS (BIENVENIDAS) ---
     sock.ev.on('group-participants.update', async (update) => {
         try {
             const { id, participants, action } = update;
@@ -180,4 +181,5 @@ async function startBot() {
     });
 }
 
+// Arrancamos el bot
 startBot();
