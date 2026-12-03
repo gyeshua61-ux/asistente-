@@ -3,6 +3,21 @@ const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
 
+// 🛡️ ESCUDO GLOBAL: Atrapa los errores de "MAC incorrecta" de Baileys y los ignora
+process.on('unhandledRejection', (reason, promise) => {
+    if (reason?.message?.includes('MAC incorrecta') || reason?.message?.includes('Bad MAC') || reason?.message?.includes('No se pudo descifrar')) {
+        // Ignoramos silenciosamente estos errores de sesión conocidos
+        return;
+    }
+    console.log('⚠️ Error no manejado:', reason);
+});
+process.on('uncaughtException', (err) => {
+    if (err?.message?.includes('MAC incorrecta') || err?.message?.includes('Bad MAC')) {
+        return;
+    }
+    console.log('⚠️ Excepción no capturada:', err);
+});
+
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
 let sock = null; 
 let intentosFallidos = 0;
@@ -92,13 +107,11 @@ async function startBot() {
     });
 
     sock.ev.on("messages.upsert", async (upsert) => {
-        // 🛡️ ESCUDO 1: Solo procesar mensajes nuevos, ignorar historial
         if (upsert.type !== "notify") return; 
         
         const msg = upsert.messages[0];
         if (!msg.message) return;
 
-        // 🛡️ ESCUDO 2: Ignorar mensajes eliminados o actualizaciones de protocolo
         if (msg.message.protocolMessage || msg.message.senderKeyDistributionMessage || msg.message.reactionMessage) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
