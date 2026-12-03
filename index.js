@@ -5,7 +5,7 @@ const path = require("path");
 
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
 let sock = null; 
-let intentosFallidos = 0; // Escudo anti-bloqueo
+let intentosFallidos = 0;
 
 const plugins = {};
 function cargarPlugins() {
@@ -47,7 +47,6 @@ async function startBot() {
         auth: state, 
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        // Usamos Ubuntu/Chrome, que es un fingerprint de navegador válido y común
         browser: Browsers.ubuntu("Chrome"), 
         connectTimeoutMs: 60000, 
         keepAliveIntervalMs: 30000,
@@ -59,42 +58,20 @@ async function startBot() {
     sock.ev.on("creds.update", saveCreds);
     
     let pairingCodeRequested = false;
-    let pairingReady = false; // Bandera que indica que WhatsApp está listo
-
-    // 🔥 LA SOLUCIÓN CLAVE: Escuchar la señal de "pair-device" de WhatsApp 🔥
-    sock.ev.on("CB:pair-device", () => {
-        console.log("📡 Señal 'pair-device' recibida. WhatsApp está listo para el código.");
-        pairingReady = true;
-    });
 
     sock.ev.on("connection.update", async (update) => {
-        const { connection, lastDisconnect, qr } = update;
+        const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        // Solo intentamos pedir el código si la conexión está 'connecting' Y la bandera está activa
+        // La librería parcheada ahora maneja internamente la espera a que el servidor esté listo.
+        // Solo pedimos el código cuando la conexión está en 'connecting'.
         if (connection === "connecting" && !sock.authState.creds.registered && !pairingCodeRequested) {
             pairingCodeRequested = true;
-            
-            // Esperamos un máximo de 15 segundos a que la bandera se active
-            let waited = 0;
-            while (!pairingReady && waited < 15000) {
-                await new Promise(r => setTimeout(r, 500));
-                waited += 500;
-            }
-
-            if (!pairingReady) {
-                console.log("❌ WhatsApp no envió la señal de listo a tiempo. Abortando este intento.");
-                pairingCodeRequested = false; // Permitir reintento en la próxima conexión
-                intentosFallidos++;
-                sock.end(new Error("Pairing device signal timeout"));
-                return;
-            }
-
             try {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
                 console.log("⏳ Solicitando código de emparejamiento...");
-                // Pequeña espera extra de seguridad
-                await new Promise(r => setTimeout(r, 1000)); 
+                // Un pequeño delay para que el socket termine de inicializarse
+                await new Promise(r => setTimeout(r, 3000)); 
                 
                 const code = await sock.requestPairingCode(cleanNumber);
                 console.log("==================================================");
@@ -103,7 +80,6 @@ async function startBot() {
                 console.log("👉 VE A WHATSAPP > DISPOSITIVOS VINCULADOS > VINCULAR CON NÚMERO.");
             } catch (error) { 
                 pairingCodeRequested = false; 
-                pairingReady = false; // Reiniciar bandera
                 intentosFallidos++;
                 console.log(`❌ Error pidiendo código (Intento ${intentosFallidos}/3):`, error.message);
             }
@@ -112,8 +88,7 @@ async function startBot() {
         if (connection === "open") {
             console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
             pairingCodeRequested = false; 
-            pairingReady = false;
-            intentosFallidos = 0; // Reseteamos el escudo
+            intentosFallidos = 0;
         }
 
         if (connection === "close") {
@@ -123,11 +98,9 @@ async function startBot() {
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log("⚠️ Sesión inválida (401). Borrando auth_info.");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-                // No reintentar inmediatamente para no empeorar el bloqueo
-                console.log("🛑 Esperando 20 segundos antes de reintentar...");
                 setTimeout(() => startBot(), 20000);
             } 
-            else if (statusCode === 515) {
+            else if (statusCode === 515) { // restartRequired
                 console.log("🔄 Código 515: Emparejamiento aceptado. Reconectando...");
                 intentosFallidos = 0; 
                 setTimeout(() => startBot(), 3000);
@@ -145,13 +118,13 @@ async function startBot() {
         }
     });
 
-    // --- LÓGICA DE MENSAJES Y PLUGINS (sin cambios) ---
+    // ... (El resto de tu código de messages.upsert y group-participants.update se mantiene igual) ...
     sock.ev.on("messages.upsert", async (upsert) => {
         if (upsert.type !== "notify") return; 
         const msg = upsert.messages[0];
         if (!msg.message) return;
 
-        const text = msg.message.conversation || msg.message.extendedMessage?.text || "";
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         if (!text) return; 
 
         const chat = msg.key.remoteJid;
@@ -207,5 +180,4 @@ async function startBot() {
     });
 }
 
-// Arrancamos el bot
 startBot();
