@@ -24,36 +24,27 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
     
     let db = leerDB();
 
-    // 🔥 1. VERIFICAR SI EL QUE ESCRIBE ES ADMINISTRADOR 🔥
     const groupMetadata = await conn.groupMetadata(m.chat);
     const participant = groupMetadata.participants.find(p => p.id === m.sender);
     const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
     const botIsAdmin = groupMetadata.participants.find(p => p.id === conn.user.jid)?.admin;
 
-    // 🔥 2. LISTA DE COMANDOS EXCLUSIVOS PARA ADMINS 🔥
     const comandosAdmin = [
         'activar-clan', 'desactivar-clan', 'abrir-sala', 'abrirsala', 
         'cerrar-sala', 'cerrarsala', 'iniciar-sala', 'iniciarsala', 
         'cancelar-sala', 'sala', 'lobby', 'guerra', 'alerta', 'ban', 'kick', 'banear'
     ];
 
-    // Si el comando está en la lista y NO es admin, lo ignoramos o le avisamos
     if (comandosAdmin.includes(command) && !isAdmin) {
-        // Para que no haga spam, simplemente lo ignoramos (return false) 
-        // o le mandamos un mensaje sutil. Usaremos el mensaje para que sepan por qué no funciona.
         return m.reply('❌ *Acceso Denegado.* Solo los administradores del grupo pueden usar este comando.');
     }
 
-    // --- 🔥 COMANDO BAN (EXPULSAR) 🔥 ---
     if (command === 'ban' || command === 'kick' || command === 'banear') {
         if (!botIsAdmin) return m.reply('❌ Para expulsar a alguien, primero dame permisos de administrador en el grupo.');
         
-        // Detectamos a quién expulsar (por mención o por número)
         let target = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : (text ? text.replace(/\D/g, '') + '@s.whatsapp.net' : null);
         
         if (!target) return m.reply(`⚠️ Etiqueta a alguien o escribe su número.\nEjemplo: ${usedPrefix}ban @usuario`);
-
-        // Evitar que un admin se banee a sí mismo
         if (target === m.sender) return m.reply('⚠️ No puedes expulsarte a ti mismo.');
 
         try {
@@ -64,7 +55,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         }
     }
 
-    // --- MENÚ EXCLUSIVO DEL CLAN ---
     if (command === 'menu-clan' || command === 'menuclan') {
         let menuClan = `🎮 *MENÚ DEL CLAN DE GARENA* 🎮\n\n`;
         menuClan += `*📊 ORGANIZACIÓN DE SALAS (Admins)*\n`;
@@ -85,7 +75,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         return m.reply(menuClan);
     }
 
-    // --- ACTIVAR / DESACTIVAR ---
     if (command === 'activar-clan') {
         if (!db.grupos.includes(m.chat)) {
             db.grupos.push(m.chat);
@@ -100,7 +89,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         return m.reply('🛑 *Modo Clan Desactivado* en este grupo.');
     }
 
-    // --- SISTEMA DE PERFILES (TODOS PUEDEN USARLO) ---
     if (command === 'setperfil') {
         if (!text) return m.reply(`⚠️ Formato: *${usedPrefix}setperfil Nombre | ID | Rango*`);
         let partes = text.split('|').map(p => p.trim());
@@ -118,7 +106,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         return m.reply(`🪪 *PERFIL*\n\n👤 *Nombre:* ${perfil.nombre}\n🆔 *ID:* ${perfil.idGarena}\n🏆 *Rango:* ${perfil.rango}`);
     }
 
-    // --- SISTEMA DE SALAS (ADMINS) ---
     if (command === 'abrir-sala' || command === 'abrirsala') {
         if (db.salas[m.chat]) return m.reply('⚠️ Ya hay una encuesta activa.');
         db.salas[m.chat] = { host: m.sender, jugadores: [] };
@@ -210,7 +197,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         return m.reply('🛑 La encuesta ha sido cancelada.');
     }
 
-    // --- EXTRAS ---
     if (command === 'guerra' || command === 'alerta') {
         let mensajeGuerra = `🚨 *¡ATENCIÓN CLAN!* 🚨\n\n@${m.sender.split('@')[0]} ha convocado a todos a la batalla.\n\n⚔️ ¡Entren a Garena YA! 🏆🔥`;
         return conn.sendMessage(m.chat, { text: mensajeGuerra, mentions: [m.sender] });
@@ -222,7 +208,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
     }
 };
 
-// LÓGICA DE RECORDATORIOS AUTOMÁTICOS
 setInterval(async () => {
     let db = leerDB();
     if (db.grupos.length === 0) return;
@@ -250,7 +235,6 @@ setInterval(async () => {
     }
 }, 60000);
 
-// BIENVENIDA
 handler.bienvenida = async function (conn, groupId, usuarioNuevo) {
     let db = leerDB();
     if (!db.grupos.includes(groupId)) return; 
