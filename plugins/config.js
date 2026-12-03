@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-// Guardamos los datos en el volumen seguro de Railway
+// Guardamos la configuración en el volumen seguro
 const CONFIG_FILE = path.join(__dirname, '..', 'auth_info', 'config_bot.json');
 
 let config = { grupos: true, privado: true, limite: false, permitidos: [], owner: null };
@@ -16,11 +16,11 @@ function guardarConfig() {
 let handler = async (m, { conn, command, text, usedPrefix }) => {
     
     // 🚨 SISTEMA DE AUTO-RECLAMO 🚨
-    // Si el bot no tiene dueño, la primera persona que use un comando de admin se vuelve el dueño.
+    // La primera vez que se use un comando de admin, el que lo envíe se vuelve el dueño.
     if (!config.owner) {
-        config.owner = m.sender; // Guarda tu número
+        config.owner = m.sender; 
         guardarConfig();
-        m.reply('👑 *¡Felicidades!* Has sido registrado como el dueño absoluto de este bot. A partir de ahora, solo tú puedes usar los comandos de administración.');
+        m.reply('👑 *¡Felicidades!* Has sido registrado como el dueño absoluto de este bot.');
     }
 
     // Verificamos si el que escribe es el dueño
@@ -65,12 +65,21 @@ let handler = async (m, { conn, command, text, usedPrefix }) => {
     }
 };
 
-// Este "before" permite que los stickers y otros comandos fluyan libres
+// Escudo de seguridad
 handler.before = async function (m) {
+    // Permite que el bot ejecute comandos si es su propio número
     if (m.fromMe) return false;
+    
+    // Si el mensaje es un comando de admin, SIEMPRE pasa (aunque el bot esté apagado)
+    if (m.text && /^[.#/!](grupos|privado|limite|listagrupos|permitir|quitar)/i.test(m.text)) {
+        return false; 
+    }
+
+    // Reglas normales para los demás comandos
     if (!m.isGroup && !config.privado) return true; 
     if (m.isGroup && !config.grupos) return true; 
     if (m.isGroup && config.permitidos.length > 0 && !config.permitidos.includes(m.chat)) return true;
+    
     return false;
 };
 
