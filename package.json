@@ -9,13 +9,14 @@
     "start": "node index.js"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "latest",
+    "@whiskeysockets/baileys": "6.7.24",
     "node-fetch": "^2.7.0",
     "pino": "^8.0.0",
     "qrcode-terminal": "^0.12.0",
     "sharp": "^0.33.2",
     "wa-sticker-formatter": "^4.4.2",
     "ffmpeg-static": "^5.2.0",
-    "fluent-ffmpeg": "^2.1.2"
+    "fluent-ffmpeg": "^2.1.2",
+    "jszip": "^3.10.1"
   }
 }
