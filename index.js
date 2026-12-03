@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion, downloadMediaMessage } = require("@whiskeysockets/baileys");
+// index.js
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
@@ -49,6 +49,20 @@ async function startBot() {
     await new Promise(resolve => setTimeout(resolve, 2000));
 
     if (!fs.existsSync('./auth_info')) fs.mkdirSync('./auth_info', { recursive: true });
+
+    // 🔥 IMPORTAMOS BAILEYS V7 DINÁMICAMENTE Y PARCHEADO
+    const { 
+        default: makeWASocket, 
+        useMultiFileAuthState, 
+        DisconnectReason, 
+        Browsers, 
+        fetchLatestWaWebVersion, 
+        downloadMediaMessage,
+        proto 
+    } = await import("@whiskeysockets/baileys");
+
+    const { installSoundStickerSupport } = require('./utils/soundSticker');
+    installSoundStickerSupport(proto, pino({ level: 'silent' }));
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
     
