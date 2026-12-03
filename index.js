@@ -2,8 +2,8 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
-const qrcode = require('qrcode-terminal'); // 🔥 LIBRERÍA PARA EL QR
 
+const PHONE_NUMBER = process.env.PHONE_NUMBER;
 let sock = null; 
 
 const plugins = {};
@@ -35,7 +35,7 @@ async function startBot() {
 
     sock = makeWASocket({
         version, auth: state, logger: pino({ level: "silent" }),
-        printQRInTerminal: false, // 🔥 OBLIGATORIO DEJARLO EN FALSE 🔥
+        printQRInTerminal: false, // Usaremos el código de 8 dígitos
         browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
         syncFullHistory: false, 
@@ -43,34 +43,43 @@ async function startBot() {
     });
 
     global.sock = sock; 
+
     sock.ev.on("creds.update", saveCreds);
+    let pairingRequested = false;
 
     sock.ev.on("connection.update", async (update) => {
-        const { connection, lastDisconnect, qr } = update;
-        
-        // 🔥 DIBUJAMOS EL QR EN PANTALLA 🔥
-        if (qr) {
-            console.log("\n==================================================");
-            console.log("📸 ESCANEA ESTE CÓDIGO QR CON TU WHATSAPP 📸");
-            console.log("==================================================\n");
-            qrcode.generate(qr, { small: true });
-            console.log("\n==================================================\n");
-        }
-
+        const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
+
+        // 🔥 AQUÍ SE GENERA EL CÓDIGO DE 8 DÍGITOS 🔥
+        if (connection === "connecting" && !sock.authState.creds.registered && !pairingRequested) {
+            pairingRequested = true;
+            try {
+                let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
+                await new Promise(r => setTimeout(r, 2000)); 
+                const code = await sock.requestPairingCode(cleanNumber);
+                console.log("🔑 CÓDIGO GENERADO:", code);
+            } catch (error) { 
+                pairingRequested = false; 
+                console.log("Error pidiendo código:", error.message);
+            }
+        }
 
         if (connection === "open") {
             console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
+            pairingRequested = false; 
         }
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             
+            // 🔥 PROTECCIÓN DE VOLUMEN: Solo borra si tú cierras sesión desde el teléfono 🔥
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log("⚠️ Sesión cerrada desde el teléfono. Borrando auth_info...");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
                 setTimeout(() => startBot(), 3000);
             } else {
+                // Si es un error de red, NO borra el volumen. Se reconecta.
                 console.log("📡 Conexión perdida temporalmente. Reconectando en 5s sin borrar sesión...");
                 setTimeout(() => startBot(), 5000); 
             }
@@ -138,3 +147,4 @@ async function startBot() {
     });
 }
 startBot();
+
