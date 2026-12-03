@@ -8,7 +8,7 @@ const ffmpeg = require('fluent-ffmpeg');
 const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const pino = require('pino');
-const { sendSoundSticker } = require('../utils/audioSticker'); // Importamos nuestra nueva utilidad
+const { sendSoundSticker } = require('../utils/soundSticker');
 
 ffmpeg.setFfmpegPath(ffmpegPath);
 
@@ -39,7 +39,7 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         } catch (e) { m.reply('❌ Error creando sticker.'); }
     }
 
-    // ---------- COMANDO .s+a (Sticker de video con SONIDO REAL) ----------
+    // ---------- COMANDO .s+a (Sticker con audio REAL) ----------
     if (command === 's+a') {
         if (!isVideo) return m.reply(`⚠️ Responde a un *video* con *${usedPrefix}s+a*`);
         
@@ -51,11 +51,11 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
             let buffer = await getBuffer();
             fs.writeFileSync(tmpIn, buffer);
 
-            // 1. Extraer WebP animado (cortado a 6 segundos, cuadrado y comprimido)
+            // 1. Extraer WebP animado (máximo 5 segundos)
             await new Promise((resolve, reject) => {
                 ffmpeg(tmpIn)
                     .setStartTime(0)
-                    .setDuration(6)
+                    .setDuration(5)
                     .size('512x512')
                     .videoFilters('crop=min(iw\\,ih):min(iw\\,ih)')
                     .videoCodec('libwebp')
@@ -69,7 +69,7 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
             await new Promise((resolve, reject) => {
                 ffmpeg(tmpIn)
                     .setStartTime(0)
-                    .setDuration(6)
+                    .setDuration(5)
                     .noVideo()
                     .audioCodec('libopus')
                     .outputOptions(['-b:a 48k', '-ac 1', '-ar 48000'])
@@ -81,10 +81,10 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
             const webpBuffer = fs.readFileSync(tmpWebp);
             const oggBuffer = fs.readFileSync(tmpOgg);
 
-            // 3. Enviar usando el método application/was
-            await sendSoundSticker(conn, m.chat, { sticker: webpBuffer, audio: oggBuffer }, m);
+            // 3. Enviar usando la función nativa de audio-sticker
+            await sendSoundSticker(conn, m.chat, { sticker: webpBuffer, audio: oggBuffer }, { quoted: m });
             
-            // Limpieza de archivos temporales
+            // Limpieza
             [tmpIn, tmpWebp, tmpOgg].forEach(f => { if (fs.existsSync(f)) fs.unlinkSync(f); });
 
         } catch (e) {
