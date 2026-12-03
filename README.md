@@ -1,4 +1,4 @@
-# 🤖 Aura Bot - Asistente Virtual y Gestor de Comunidades
+# 🤖 Aura Bot - Asistente Virtual y Gestor de Clanes
 
 Aura Bot es un bot avanzado para WhatsApp construido con **Baileys**. Está diseñado para ser un asistente virtual completo (Atención al cliente y Modo Amigos con IA) y, al mismo tiempo, un potente gestor de grupos y clanes de juegos (como Free Fire / Garena).
 
@@ -9,9 +9,9 @@ Aura Bot es un bot avanzado para WhatsApp construido con **Baileys**. Está dise
 *   💼 **Modo Empresa:** Respuestas profesionales con inteligencia artificial para clientes.
 *   💬 **Modo Amigos:** Chat casual con IA, memoria independiente y respuestas humanizadas.
 *   🛒 **Catálogo:** Gestión de productos, precios y enlaces de compra.
-*   🛡️ **Moderación:** Modo guardián (anti-spam/palabras prohibidas), sistema de advertencias, baneos y ranking.
-*   🎮 **Sistema de Clanes (Garena):** Registro de IDs, encuestas para armar salas y avisos automáticos de batallas.
-*   🎲 **Extras:** Comandos de clima, memes y herramientas de diversión.
+*   🛡️ **Moderación:** Modo guardián (anti-spam), sistema de advertencias, baneos y ranking.
+*   🎮 **Sistema de Clanes (Garena):** Registro de IDs, creación de encuestas para armar salas, avisos automáticos de batallas y expulsión de inactivos (solo admins).
+*   🎲 **Herramientas:** Comandos de clima en tiempo real, memes aleatorios e imágenes de anime.
 
 ---
 
@@ -22,7 +22,7 @@ Sigue estos pasos para tener tu propio bot funcionando 24/7 en la nube.
 ### 1. Requisitos Previos
 *   Una cuenta en [GitHub](https://github.com/).
 *   Una cuenta en [Railway](https://railway.app/).
-*   Un número de WhatsApp (se recomienda uno nuevo o que no uses para el bot).
+*   Un número de WhatsApp dedicado para el bot.
 
 ### 2. Despliegue en Railway
 1.  **Crea un proyecto:** Entra a Railway y haz clic en **"New Project"**.
@@ -30,14 +30,14 @@ Sigue estos pasos para tener tu propio bot funcionando 24/7 en la nube.
 3.  **Configura la Variable de Entorno:**
     *   Ve a la pestaña **Variables**.
     *   Agrega una nueva variable llamada `PHONE_NUMBER`.
-    *   En el valor, pon tu número con código de país, sin el símbolo `+` y todo junto (Ejemplo: `584121234567`).
+    *   En el valor, pon el número del bot con código de país, sin el símbolo `+` y todo junto (Ejemplo: `584121234567`).
 4.  **Configura el Comando de Inicio:**
     *   Ve a la pestaña **Settings** (Configuración).
     *   En **Custom Start Command**, escribe: `node index.js`.
 5.  **Crea el Volumen de Sesión (¡Súper Importante!):**
-    *   Ve a la sección **Volumes** (o haz clic derecho en el lienzo del proyecto y busca "Volume").
+    *   Ve a la sección **Volumes**.
     *   Crea un volumen y asegúrate de que la ruta (Mount Path) sea exactamente: `/app/auth_info`.
-    *   *Nota: Esto guardará tu sesión para que el bot no pida código cada vez que se reinicie.*
+    *   *Nota: Esto guardará la sesión para que el bot no pida el código de 8 dígitos cada vez que se reinicie.*
 6.  **Vincula tu WhatsApp:**
     *   Ve a la pestaña **Deploy** y busca los **Logs** (Registros).
     *   Espera a que aparezca un texto que diga `🔑 CÓDIGO GENERADO: XXXXXXXX`.
@@ -47,28 +47,37 @@ Sigue estos pasos para tener tu propio bot funcionando 24/7 en la nube.
 
 ## ⚙️ ¿Cómo usar el Bot?
 
-Una vez conectado, puedes usar los siguientes comandos en tus grupos o chats privados:
+Una vez conectado, puedes usar los siguientes comandos. El prefijo por defecto es el punto (`.`).
 
-### Comandos de Administración
+### Comandos Principales
 *   `.menu` - Muestra el menú principal del bot.
+*   `.menu-clan` - Muestra el menú exclusivo de juegos y clanes.
+
+### Comandos de Administración y Grupos
 *   `.activar [número]` - Activa el modo empresa para un cliente.
 *   `.activar-amigo [número]` - Permite que el bot chatee con un amigo.
 *   `.guardian on/off` - Activa el filtro anti-spam en el grupo.
-*   `.ban @usuario` - Expulsa a un usuario (solo administradores).
+*   `.ban @usuario` - Expulsa a un usuario (solo administradores del grupo).
 
 ### Comandos del Clan (Juegos)
-*   `.menu-clan` - Muestra las opciones para organizar partidas.
-*   `.abrir-sala` - Inicia una encuesta para ver quién va a jugar.
-*   `.unirse [ID]` - Anota al usuario y guarda su ID de Garena.
-*   `.sala [ID] | [Clave]` - Comparte los datos de la sala en el grupo.
+*   `.setperfil [Nombre] | [ID] | [Rango]` - Guarda tu perfil de jugador.
+*   `.unirse [ID]` - Se anota en la sala actual y guarda tu ID de Garena.
+*   `.abrir-sala` - Inicia una encuesta para armar partida (Solo Admins).
+*   `.sala [ID] | [Clave]` - Comparte los datos de la sala en el grupo (Solo Admins).
+
+### Comandos de Diversión
+*   `.clima [ciudad]` - Muestra el clima actual de una ciudad.
+*   `.meme` - Envía un meme aleatorio.
+*   `.waifu` - Envía una imagen aleatoria de anime.
 
 ---
 
-## 👑 Desarrollador / Créditos
+## 👑 Desarrollador / Comunidad
 
 Creado y mantenido por **MC AURA** (El Flow del Bot). 🎤🔥
 
-*   📱 **WhatsApp:** [Contactar](https://wa.me/584262248675)
+*   📢 **Canal Oficial:** [Soporte Técnico - Aura Bot](https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U)
+*   👥 **Grupo Oficial:** [Únete a la Comunidad](https://chat.whatsapp.com/HKSYrNRs01YEXLDlgkjPTe)
 *   📸 **Instagram:** [@yeshua_229](https://instagram.com/yeshua_229)
 *   💻 **GitHub:** [Proyecto Aura](https://github.com/gyeshua61-ux/asistente-)
 
