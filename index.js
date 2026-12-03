@@ -6,8 +6,7 @@ const path = require("path");
 // 🛡️ ESCUDO GLOBAL: Atrapa los errores de "MAC incorrecta" de Baileys y los ignora
 process.on('unhandledRejection', (reason, promise) => {
     if (reason?.message?.includes('MAC incorrecta') || reason?.message?.includes('Bad MAC') || reason?.message?.includes('No se pudo descifrar')) {
-        // Ignoramos silenciosamente estos errores de sesión conocidos
-        return;
+        return; // Ignoramos silenciosamente estos errores de sesión conocidos
     }
     console.log('⚠️ Error no manejado:', reason);
 });
