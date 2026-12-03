@@ -1,11 +1,11 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@vinzsocket/baileys");
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
 
 const PHONE_NUMBER = process.env.PHONE_NUMBER;
 let sock = null; 
-let intentosFallidos = 0;
+let intentosFallidos = 0; // Escudo anti-bloqueo
 
 const plugins = {};
 function cargarPlugins() {
@@ -63,15 +63,14 @@ async function startBot() {
         const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        // Solución al error 428/401: Pedir el código cuando esté 'connecting' y esperar un poco
         if (connection === "connecting" && !sock.authState.creds.registered && !pairingCodeRequested) {
             pairingCodeRequested = true;
             try {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
-                console.log("⏳ Preparando conexión con WhatsApp...");
+                console.log("⏳ Preparando conexión con WhatsApp (esperando 6 segundos)...");
                 
-                // Delay de 5 segundos para que WhatsApp asimile la conexión antes de pedir el código
-                await new Promise(r => setTimeout(r, 5000)); 
+                // 🔥 ESTA ESPERA DE 6 SEGUNDOS EVITA EL ERROR 428 🔥
+                await new Promise(r => setTimeout(r, 6000)); 
                 
                 const code = await sock.requestPairingCode(cleanNumber);
                 console.log("==================================================");
@@ -88,7 +87,7 @@ async function startBot() {
         if (connection === "open") {
             console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
             pairingCodeRequested = false; 
-            intentosFallidos = 0;
+            intentosFallidos = 0; // Si conecta, reseteamos el escudo
         }
 
         if (connection === "close") {
@@ -98,7 +97,7 @@ async function startBot() {
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log("⚠️ Sesión inválida (401). Borrando auth_info.");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-                setTimeout(() => startBot(), 15000);
+                setTimeout(() => startBot(), 20000);
             } 
             else if (statusCode === 515) {
                 console.log("🔄 Código 515: Emparejamiento aceptado. Reconectando...");
