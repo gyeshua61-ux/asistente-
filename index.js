@@ -41,6 +41,8 @@ async function startBot() {
         shouldSyncHistoryMessage: () => false, 
     });
 
+    global.sock = sock; // 🔥 IMPORTANTE: Para que los recordatorios del clan funcionen
+
     sock.ev.on("creds.update", saveCreds);
     let pairingRequested = false;
 
@@ -83,6 +85,7 @@ async function startBot() {
         }
     });
 
+    // 🔥 ESCUCHA DE MENSAJES 🔥
     sock.ev.on("messages.upsert", async (upsert) => {
         if (upsert.type !== "notify") return; 
         const msg = upsert.messages[0];
@@ -95,22 +98,20 @@ async function startBot() {
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
         
-        // 🔥 AQUÍ ESTÁ EL ARREGLO DEL CIFRADO: No citar si es tu propio chat 🔥
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             reply: (t) => {
                 let payload = { text: t };
-                if (chat !== sender) {
-                    payload.quoted = msg; 
-                }
+                // Arreglo para no citar en el chat propio
+                if (chat !== sender) { payload.quoted = msg; }
                 return sock.sendMessage(chat, payload);
             },
         };
         
+        // Arreglo para aceptar guiones
         const prefixMatch = text.match(/^[.#/!]([a-zA-Z0-9_-]+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
-        // 1. EJECUTAR LOS "BEFORE" (MODO AMIGOS, EMPRESA, GUARDIAN)
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
@@ -121,7 +122,6 @@ async function startBot() {
             }
         }
         
-        // 2. EJECUTAR COMANDOS (SI TIENE PREFIJO)
         if (command) {
             console.log(`📩 Comando recibido: "${text}"`);
             for (const [name, plugin] of Object.entries(plugins)) {
@@ -134,6 +134,19 @@ async function startBot() {
             }
         }
     });
+
+    // 🔥 ESCUCHA DE NUEVOS MIEMBROS (PARA LA BIENVENIDA) 🔥
+    sock.ev.on('group-participants.update', async (update) => {
+        try {
+            const { id, participants, action } = update;
+            if (action === 'add') {
+                for (const user of participants) {
+                    if (plugins['bot-clanes.js'] && typeof plugins['bot-clanes.js'].bienvenida === 'function') {
+                        await plugins['bot-clanes.js'].bienvenida(sock, id, user);
+                    }
+                }
+            }
+        } catch (e) { console.log('Error en evento de grupo:', e.message); }
+    });
 }
 startBot();
- 
