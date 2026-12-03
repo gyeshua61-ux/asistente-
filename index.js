@@ -35,7 +35,7 @@ async function startBot() {
 
     sock = makeWASocket({
         version, auth: state, logger: pino({ level: "silent" }),
-        printQRInTerminal: false, // Lo dejamos falso
+        printQRInTerminal: false, // 🔥 OBLIGATORIO DEJARLO EN FALSE 🔥
         browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
         syncFullHistory: false, 
@@ -43,13 +43,12 @@ async function startBot() {
     });
 
     global.sock = sock; 
-
     sock.ev.on("creds.update", saveCreds);
 
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect, qr } = update;
         
-        // 🔥 AQUÍ SE DIBUJA EL CÓDIGO QR EN LOS LOGS 🔥
+        // 🔥 DIBUJAMOS EL QR EN PANTALLA 🔥
         if (qr) {
             console.log("\n==================================================");
             console.log("📸 ESCANEA ESTE CÓDIGO QR CON TU WHATSAPP 📸");
