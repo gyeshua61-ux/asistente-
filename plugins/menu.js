@@ -1,3 +1,4 @@
+// plugins/menu.js
 let handler = async (m, { conn, usedPrefix }) => {
     
     const LINK_CANAL = "https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U"; 
@@ -11,7 +12,7 @@ _Estas son las funciones que tengo activas:_
 *🖼️ CREADOR DE STICKERS (LIBRE PARA TODOS)*
 • ${usedPrefix}s (Responde a foto/video)
 • ${usedPrefix}s "texto" (Sticker con texto)
-• ${usedPrefix}s+a (Video con audio)
+• ${usedPrefix}s+a (Sticker de video CON AUDIO REAL)
 • ${usedPrefix}toimg (Sticker a imagen)
 • ${usedPrefix}tomp4 (Sticker a video)
 • ${usedPrefix}recortar (Recorta a 1:1)
