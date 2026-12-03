@@ -50,7 +50,7 @@ async function startBot() {
 
     if (!fs.existsSync('./auth_info')) fs.mkdirSync('./auth_info', { recursive: true });
 
-    // 🔥 IMPORTAMOS BAILEYS V7 DINÁMICAMENTE Y PARCHEADO
+    // 🔥 IMPORTAMOS BAILEYS V7 DINÁMICAMENTE
     const { 
         default: makeWASocket, 
         useMultiFileAuthState, 
@@ -81,15 +81,15 @@ async function startBot() {
     let pairingCodeRequested = false;
 
     sock.ev.on("connection.update", async (update) => {
-        const { connection, lastDisconnect } = update;
+        const { connection, lastDisconnect, qr } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        if (connection === "connecting" && !sock.authState.creds.registered && !pairingCodeRequested) {
+        // ✅ SOLUCIÓN: Pedimos el código SOLO cuando llega el evento 'qr' (socket listo)
+        if (qr && !sock.authState.creds.registered && !pairingCodeRequested) {
             pairingCodeRequested = true;
             try {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
-                console.log("⏳ Preparando conexión...");
-                await new Promise(r => setTimeout(r, 6000)); 
+                console.log("⏳ Generando código de vinculación...");
                 const code = await sock.requestPairingCode(cleanNumber);
                 console.log("🔑 TU CÓDIGO ES:", code);
             } catch (error) { 
@@ -120,16 +120,13 @@ async function startBot() {
     });
 
     sock.ev.on("messages.upsert", async (upsert) => {
+        // ... (tu código de mensajes.upsert se mantiene exactamente igual)
         if (upsert.type !== "notify") return; 
-        
         const msg = upsert.messages[0];
         if (!msg.message) return;
-
         if (msg.message.protocolMessage || msg.message.senderKeyDistributionMessage || msg.message.reactionMessage) return;
-
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         if (!text) return; 
-
         const chat = msg.key.remoteJid;
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
