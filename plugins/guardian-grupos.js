@@ -1,6 +1,6 @@
 const fs = require('fs');
 const DB_FILE = './database_grupos.json';
-const DB_PRIVILEGIADOS = './db_privilegiados.json'; // Nueva base de datos para autorizados
+const DB_PRIVILEGIADOS = './db_privilegiados.json';
 
 let db = { gruposActivos: [], actividadSemanal: {}, ultimaConexion: {}, warns: {} };
 if (fs.existsSync(DB_FILE)) {
@@ -10,7 +10,6 @@ function guardarDB() {
     try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); } catch (e) {}
 }
 
-// Funciones para los privilegiados
 function leerPrivilegiados() {
     if (fs.existsSync(DB_PRIVILEGIADOS)) {
         try { return JSON.parse(fs.readFileSync(DB_PRIVILEGIADOS, 'utf-8')); } catch (e) { return { usuarios: [] }; }
@@ -80,7 +79,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
     if (command === 'ban' || command === 'banear' || command === 'kick') {
         if (!m.isGroup) return m.reply('Este comando solo funciona en grupos.');
         
-        // Verificar si el que manda el comando es admin del grupo o está en la lista de privilegiados
         const groupMetadata = await conn.groupMetadata(m.chat);
         const participant = groupMetadata.participants.find(p => p.id === m.sender);
         const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
@@ -91,7 +89,6 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
             return m.reply('❌ Solo los administradores del grupo o usuarios autorizados pueden usar este comando.');
         }
 
-        // Detectar a quién van a banear (por mención o por número)
         let target = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : (text ? text.replace(/\D/g, '') + '@s.whatsapp.net' : null);
         
         if (!target) return m.reply(`⚠️ Uso: ${usedPrefix}ban @usuario o ${usedPrefix}ban 584121234567`);
@@ -106,6 +103,9 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
 };
 
 handler.before = async function (m, { conn }) {
+    // 🔥 ESCUDO PROTECTOR: Evita que el bot se banee o borre sus propios mensajes 🔥
+    if (m.fromMe) return false;
+    
     if (!m.isGroup) return false;
     if (!db.gruposActivos.includes(m.chat)) return false;
 
