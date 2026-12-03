@@ -25,9 +25,12 @@ _Estas son las funciones que tengo activas:_
 • ${usedPrefix}desactivar-amigo [número]
 
 *🛒 CATÁLOGO DE PRODUCTOS*
-• ${usedPrefix}catalogo
-• ${usedPrefix}precio [producto]
-• ${usedPrefix}agregar [nombre] | [precio] | [link] | [descripción]
+• ${usedPrefix}catalogo (ver todo)
+• ${usedPrefix}catalogo [categoría] (filtrar, ej: ropa)
+• ${usedPrefix}categorias (ver categorías)
+• ${usedPrefix}precio [producto] (ej: zapatos)
+• ${usedPrefix}agregar nombre | precio | link | desc | categoría
+• ${usedPrefix}eliminar [producto]
 
 *🛡️ MODERACIÓN DE GRUPOS*
 • ${usedPrefix}guardian on / off
@@ -71,4 +74,3 @@ handler.command = /^(menu|help|comandos)$/i;
 handler.tags = ['main'];
 handler.help = ['menu'];
 module.exports = handler;
-
