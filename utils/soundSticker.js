@@ -1,10 +1,9 @@
 // utils/soundSticker.js
 'use strict';
 
-const SOUND_STICKER_FIELD = 134;
-const FUTURE_PROOF_MESSAGE_FIELD = 1;
-const STICKER_FIELD = 26;
-const STICKER_AUDIO_FIELD = 26;
+// Campos correctos para WhatsApp Web / Baileys v7
+const AUDIO_STICKER_WRAPPER_FIELD = 1074; // Message.audioStickerMessage (FutureProofMessage)
+const STICKER_AUDIO_FIELD = 210;          // StickerMessage.audioMessage
 const STICKER_PREMIUM_FIELD = 24;
 const CONTEXT_INFO_FIELD = 17;
 const MEDIA_DOMAIN_INFO_FIELD = 74;
@@ -68,6 +67,7 @@ function installSoundStickerSupport(proto, logger) {
   const AudioMessage = proto.Message.AudioMessage;
   const originalDecode = Message.decode.bind(Message);
 
+  // --- DECODE (para leer stickers con audio entrantes) ---
   Message.decode = function decode(reader, length) {
     let raw;
     if (reader instanceof Uint8Array) {
@@ -81,14 +81,14 @@ function installSoundStickerSupport(proto, logger) {
     if (!raw || !isEmpty(msg)) return msg;
 
     try {
-      const wrapper = findField(raw, SOUND_STICKER_FIELD);
+      const wrapper = findField(raw, AUDIO_STICKER_WRAPPER_FIELD);
       if (!wrapper) return msg;
-      const innerBytes = findField(wrapper, FUTURE_PROOF_MESSAGE_FIELD);
+      const innerBytes = findField(wrapper, 1); // FutureProofMessage.message
       if (!innerBytes) return msg;
 
       const inner = originalDecode(innerBytes);
       if (inner.stickerMessage) {
-        const stickerBytes = findField(innerBytes, STICKER_FIELD);
+        const stickerBytes = findField(innerBytes, 26); // StickerMessage en Message
         const audioBytes = stickerBytes && findField(stickerBytes, STICKER_AUDIO_FIELD);
         if (audioBytes) inner.stickerMessage.audioMessage = AudioMessage.decode(audioBytes);
       }
@@ -111,15 +111,18 @@ function installEncode(proto) {
   const { Message } = proto;
   const { StickerMessage, AudioMessage, FutureProofMessage } = Message;
 
+  // --- Patch StickerMessage.encode (añadir audioMessage en campo 210) ---
   if (!('audioMessage' in StickerMessage.prototype)) {
     const encodeSticker = StickerMessage.encode.bind(StickerMessage);
     StickerMessage.encode = function encode(m, w) {
       w = encodeSticker(m, w);
 
-      if (hasOwn(m, 'premium')) w.uint32(STICKER_PREMIUM_FIELD * 8 + 0).int32(m.premium);
+      if (hasOwn(m, 'premium')) {
+        w.uint32(STICKER_PREMIUM_FIELD * 8 + 0).int32(m.premium);
+      }
       if (hasOwn(m, 'audioMessage')) {
         const audio = m.audioMessage;
-        AudioMessage.encode(audio, w.uint32(STICKER_AUDIO_FIELD * 8 + 2).fork());
+        AudioMessage.encode(audio, w.uint32(STICKER_AUDIO_FIELD * 8 + 2).fork()).ldelim();
 
         if (audio.mediaKey && !hasOwn(audio, 'contextInfo')) {
           w.uint32(CONTEXT_INFO_FIELD * 8 + 2).fork()
@@ -129,21 +132,23 @@ function installEncode(proto) {
             .ldelim()
             .ldelim();
         }
-        w.ldelim();
       }
       return w;
     };
   }
 
+  // --- Patch Message.encode (añadir audioStickerMessage en campo 1074) ---
   if (!('audioStickerMessage' in Message.prototype)) {
     const encodeMessage = Message.encode.bind(Message);
     Message.encode = function encode(m, w) {
       w = encodeMessage(m, w);
       if (hasOwn(m, 'audioStickerMessage')) {
-        const field = w.uint32(SOUND_STICKER_FIELD * 8 + 2);
-
-        if (m.audioStickerMessage instanceof Uint8Array) field.bytes(m.audioStickerMessage);
-        else FutureProofMessage.encode(m.audioStickerMessage, field.fork()).ldelim();
+        const field = w.uint32(AUDIO_STICKER_WRAPPER_FIELD * 8 + 2);
+        if (m.audioStickerMessage instanceof Uint8Array) {
+          field.bytes(m.audioStickerMessage);
+        } else {
+          FutureProofMessage.encode(m.audioStickerMessage, field.fork()).ldelim();
+        }
       }
       return w;
     };
