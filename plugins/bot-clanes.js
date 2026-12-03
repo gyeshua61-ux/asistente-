@@ -1,15 +1,16 @@
+// plugins/bot-clanes.js
 const fs = require('fs');
 const DB_CLANES = './db_clanes.json';
 
 function leerDB() {
     if (fs.existsSync(DB_CLANES)) {
-        try { 
-            let data = JSON.parse(fs.readFileSync(DB_CLANES, 'utf-8')); 
-            return { 
-                grupos: data.grupos || [], 
-                ultimoEnvio: data.ultimoEnvio || "", 
+        try {
+            let data = JSON.parse(fs.readFileSync(DB_CLANES, 'utf-8'));
+            return {
+                grupos: data.grupos || [],
+                ultimoEnvio: data.ultimoEnvio || "",
                 perfiles: data.perfiles || {},
-                salas: data.salas || {} 
+                salas: data.salas || {}
             };
         } catch (e) { return { grupos: [], ultimoEnvio: "", perfiles: {}, salas: {} }; }
     }
@@ -21,38 +22,21 @@ function guardarDB(db) {
 
 let handler = async (m, { conn, text, command, usedPrefix }) => {
     if (!m.isGroup) return m.reply('⚠️ Este comando solo se usa en grupos.');
-    
+
     let db = leerDB();
 
     const groupMetadata = await conn.groupMetadata(m.chat);
     const participant = groupMetadata.participants.find(p => p.id === m.sender);
     const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
-    const botIsAdmin = groupMetadata.participants.find(p => p.id === conn.user.jid)?.admin;
 
     const comandosAdmin = [
-        'activar-clan', 'desactivar-clan', 'abrir-sala', 'abrirsala', 
-        'cerrar-sala', 'cerrarsala', 'iniciar-sala', 'iniciarsala', 
-        'cancelar-sala', 'sala', 'lobby', 'guerra', 'alerta', 'ban', 'kick', 'banear'
+        'activar-clan', 'desactivar-clan', 'abrir-sala', 'abrirsala',
+        'cerrar-sala', 'cerrarsala', 'iniciar-sala', 'iniciarsala',
+        'cancelar-sala', 'sala', 'lobby', 'guerra', 'alerta'
     ];
 
     if (comandosAdmin.includes(command) && !isAdmin) {
         return m.reply('❌ *Acceso Denegado.* Solo los administradores del grupo pueden usar este comando.');
-    }
-
-    if (command === 'ban' || command === 'kick' || command === 'banear') {
-        if (!botIsAdmin) return m.reply('❌ Para expulsar a alguien, primero dame permisos de administrador en el grupo.');
-        
-        let target = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : (text ? text.replace(/\D/g, '') + '@s.whatsapp.net' : null);
-        
-        if (!target) return m.reply(`⚠️ Etiqueta a alguien o escribe su número.\nEjemplo: ${usedPrefix}ban @usuario`);
-        if (target === m.sender) return m.reply('⚠️ No puedes expulsarte a ti mismo.');
-
-        try {
-            await conn.groupParticipantsUpdate(m.chat, [target], 'remove');
-            return m.reply(`🚫 El usuario @${target.split('@')[0]} ha sido expulsado del grupo por un administrador.`, { mentions: [target] });
-        } catch (e) {
-            return m.reply('❌ No pude expulsar al usuario. Verifica mis permisos.');
-        }
     }
 
     if (command === 'menu-clan' || command === 'menuclan') {
@@ -62,16 +46,16 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         menuClan += `• ${usedPrefix}cerrar-sala\n`;
         menuClan += `• ${usedPrefix}sala [ID] | [Pass]\n`;
         menuClan += `• ${usedPrefix}guerra\n\n`;
-        
+
         menuClan += `*👤 JUGADORES (Todos)*\n`;
         menuClan += `• ${usedPrefix}unirse [ID]\n`;
         menuClan += `• ${usedPrefix}setperfil [Nombre] | [ID] | [Rango]\n`;
         menuClan += `• ${usedPrefix}perfil (@usuario)\n`;
         menuClan += `• ${usedPrefix}dado\n\n`;
 
-        menuClan += `*🛡️ MODERACIÓN (Admins)*\n`;
-        menuClan += `• ${usedPrefix}ban @usuario\n`;
-        
+        menuClan += `*🛡️ MODERACIÓN*\n`;
+        menuClan += `• Usa ${usedPrefix}ban @usuario (comando general)\n`;
+
         return m.reply(menuClan);
     }
 
@@ -111,7 +95,7 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         db.salas[m.chat] = { host: m.sender, jugadores: [] };
         guardarDB(db);
 
-        return conn.sendMessage(m.chat, { 
+        return conn.sendMessage(m.chat, {
             text: `📊 *¡ENCUESTA ABIERTA!* 📊\n\n@${m.sender.split('@')[0]} ha iniciado el registro.\n\nPara anotarte escribe:\n👉 *.unirse TU_ID*`,
             mentions: [m.sender]
         });
@@ -141,13 +125,13 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         sala.jugadores.push(m.sender);
         guardarDB(db);
 
-        return conn.sendMessage(m.chat, { 
+        return conn.sendMessage(m.chat, {
             text: `🗳️ *Voto registrado.*\n@${m.sender.split('@')[0]} se ha unido.\n🆔 ID: *${idGarena}*\n(${sala.jugadores.length} anotados)`,
             mentions: [m.sender]
         });
     }
 
-    if (command === 'cerrar-sala' || command === 'cerrarsala' || command === 'iniciar-sala') {
+    if (command === 'cerrar-sala' || command === 'cerrarsala' || command === 'iniciar-sala' || command === 'iniciarsala') {
         if (!db.salas[m.chat]) return m.reply('❌ No hay encuesta activa.');
         let sala = db.salas[m.chat];
         if (sala.jugadores.length === 0) {
@@ -208,18 +192,19 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
     }
 };
 
+// ⏰ RECORDATORIOS AUTOMÁTICOS
 setInterval(async () => {
     let db = leerDB();
     if (db.grupos.length === 0) return;
     const ahora = new Date();
-    const dia = ahora.getDay(); 
+    const dia = ahora.getDay();
     const hora = ahora.getHours();
     const minutos = ahora.getMinutes();
-    const fechaHoy = ahora.toDateString(); 
+    const fechaHoy = ahora.toDateString();
 
     if (db.ultimoEnvio === fechaHoy) return;
 
-    if (hora === 9 && minutos === 0) { 
+    if (hora === 9 && minutos === 0) {
         let mensaje = null;
         if (dia === 1) mensaje = "🎯 *¡INICIO DE SEMANA!* Meta: *7000 medallas*. ¡A darle! 🔥🎮";
         else if (dia === 4) mensaje = "⚔️ *¡ALERTA DE BATALLA DE CLANES!* ¡Conéctense! 🏆🔥";
@@ -235,14 +220,17 @@ setInterval(async () => {
     }
 }, 60000);
 
+// 🎉 BIENVENIDA A NUEVOS MIEMBROS
 handler.bienvenida = async function (conn, groupId, usuarioNuevo) {
     let db = leerDB();
-    if (!db.grupos.includes(groupId)) return; 
+    if (!db.grupos.includes(groupId)) return;
     const textoBienvenida = `👋 *¡Bienvenido al Clan, @${usuarioNuevo.split('@')[0]}!* 👋\n\n` +
         `Registra tu ID con:\n👉 *.setperfil TuNombre | TuID | TuRango*\n\n¡Prepárate para las batallas! 🎮🏆`;
-    await conn.sendMessage(groupId, { text: textoBienvenida, mentions: [usuarioNuevo] });
+    try {
+        await conn.sendMessage(groupId, { text: textoBienvenida, mentions: [usuarioNuevo] });
+    } catch (e) {}
 };
 
-handler.command = /^(activar-clan|desactivar-clan|setperfil|perfil|abrir-sala|abrirsala|unirse|entrar|cerrar-sala|cerrarsala|iniciar-sala|iniciarsala|cancelar-sala|sala|lobby|guerra|alerta|dado|menu-clan|menuclan|ban|kick|banear)$/i;
+handler.command = /^(activar-clan|desactivar-clan|setperfil|perfil|abrir-sala|abrirsala|unirse|entrar|cerrar-sala|cerrarsala|iniciar-sala|iniciarsala|cancelar-sala|sala|lobby|guerra|alerta|dado|menu-clan|menuclan)$/i;
 module.exports = handler;
 
