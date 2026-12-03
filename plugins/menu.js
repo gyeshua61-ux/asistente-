@@ -3,8 +3,9 @@ let handler = async (m, { conn, usedPrefix }) => {
     // 🔥 TUS ENLACES OFICIALES 🔥
     const LINK_CANAL = "https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U"; 
     const LINK_GRUPO = "https://chat.whatsapp.com/HKSYrNRs01YEXLDlgkjPTe"; 
+    const LINK_GITHUB = "https://github.com/gyeshua61-ux/asistente-"; 
 
-    // Verificación segura para grupos (evita que el bot se caiga)
+    // Verificación de admin (sin tarjeta de contacto para evitar errores de cifrado)
     try {
         if (m.isGroup) {
             const groupMetadata = await conn.groupMetadata(m.chat);
@@ -15,9 +16,7 @@ let handler = async (m, { conn, usedPrefix }) => {
                 return m.reply('❌ Solo los administradores del grupo pueden usar este comando.');
             }
         }
-    } catch (e) {
-        console.log("Error leyendo admins, dejando pasar el menú.");
-    }
+    } catch (e) {}
 
     let menu = `
 *🤖 HOLA, SOY AURA 🤖*
@@ -52,9 +51,11 @@ _Estas son las funciones que tengo activas:_
 • ${usedPrefix}meme
 • ${usedPrefix}waifu
 
-*👑 COMUNIDAD OFICIAL*
+*👑 COMUNIDAD Y CREADOR*
+• Nombre: *MC AURA* 🎤🔥
 • Canal de Avisos: ${LINK_CANAL}
 • Grupo Oficial: ${LINK_GRUPO}
+• Código Fuente (GitHub): ${LINK_GITHUB}
 
 *Recuerda que puedes usar:* \`.\`, \`#\`, \`/\` o \`!\`
 `;
