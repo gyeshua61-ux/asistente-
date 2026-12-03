@@ -3,7 +3,6 @@ const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
 
-const PHONE_NUMBER = process.env.PHONE_NUMBER;
 let sock = null; 
 
 const plugins = {};
@@ -35,7 +34,8 @@ async function startBot() {
 
     sock = makeWASocket({
         version, auth: state, logger: pino({ level: "silent" }),
-        printQRInTerminal: false, browser: Browsers.macOS("Chrome"),
+        printQRInTerminal: true, // 🔥 CAMBIO AQUÍ: Ahora usará Código QR 🔥
+        browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
         syncFullHistory: false, 
         shouldSyncHistoryMessage: () => false, 
@@ -44,40 +44,23 @@ async function startBot() {
     global.sock = sock; 
 
     sock.ev.on("creds.update", saveCreds);
-    let pairingRequested = false;
 
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        if (connection === "connecting" && !sock.authState.creds.registered && !pairingRequested) {
-            pairingRequested = true;
-            try {
-                let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
-                await new Promise(r => setTimeout(r, 2000)); 
-                const code = await sock.requestPairingCode(cleanNumber);
-                console.log("🔑 CÓDIGO GENERADO:", code);
-            } catch (error) { 
-                pairingRequested = false; 
-                console.log("Error pidiendo código:", error.message);
-            }
-        }
-
         if (connection === "open") {
             console.log("✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!");
-            pairingRequested = false; 
         }
 
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             
-            // 🔥 EL ARREGLO ESTÁ AQUÍ: Solo borra si TÚ cierras sesión desde el teléfono 🔥
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log("⚠️ Sesión cerrada desde el teléfono. Borrando auth_info...");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
                 setTimeout(() => startBot(), 3000);
             } else {
-                // Si es un error de red o de cifrado (Bad MAC), NO borra el volumen. Se reconecta.
                 console.log("📡 Conexión perdida temporalmente. Reconectando en 5s sin borrar sesión...");
                 setTimeout(() => startBot(), 5000); 
             }
@@ -96,7 +79,6 @@ async function startBot() {
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
         
-        // Arreglo para que no falle el cifrado en el chat de "Tú"
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             reply: (t) => {
@@ -132,7 +114,6 @@ async function startBot() {
         }
     });
 
-    // Detector de nuevos miembros para la bienvenida del clan
     sock.ev.on('group-participants.update', async (update) => {
         try {
             const { id, participants, action } = update;
