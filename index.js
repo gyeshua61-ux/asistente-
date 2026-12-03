@@ -92,9 +92,14 @@ async function startBot() {
     });
 
     sock.ev.on("messages.upsert", async (upsert) => {
+        // 🛡️ ESCUDO 1: Solo procesar mensajes nuevos, ignorar historial
         if (upsert.type !== "notify") return; 
+        
         const msg = upsert.messages[0];
         if (!msg.message) return;
+
+        // 🛡️ ESCUDO 2: Ignorar mensajes eliminados o actualizaciones de protocolo
+        if (msg.message.protocolMessage || msg.message.senderKeyDistributionMessage || msg.message.reactionMessage) return;
 
         const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
         if (!text) return; 
@@ -103,7 +108,6 @@ async function startBot() {
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
         
-        // 🔥 MAGIA: Preparamos el objeto para que los stickers lean los archivos citados 🔥
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             message: msg.message,
@@ -133,7 +137,6 @@ async function startBot() {
         for (const [name, plugin] of Object.entries(plugins)) {
             if (typeof plugin.before === "function") {
                 try {
-                    if (m.fromMe) continue; 
                     const detener = await plugin.before(m, { conn: sock });
                     if (detener === true) return; 
                 } catch (e) { console.log("Error before " + name + ": " + e.message); }
@@ -141,10 +144,11 @@ async function startBot() {
         }
         
         if (command) {
+            console.log(`📩 Comando: "${text}"`);
             for (const [name, plugin] of Object.entries(plugins)) {
                 if (plugin.command && plugin.command.test(command)) {
                     try {
-                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!][a-zA-Z0-9_-]+\s*/i, "").trim(), command, usedPrefix: "." });
+                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!][a-zA-Z0-9_-]+\s*/i, ""), command, usedPrefix: "." });
                     } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
                     return;
                 }
