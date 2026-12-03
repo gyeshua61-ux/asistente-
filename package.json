@@ -9,7 +9,7 @@
     "start": "node index.js"
   },
   "dependencies": {
-    "@vinzsocket/baileys": "^1.0.8",
+    "@whiskeysockets/baileys": "6.7.24",
     "node-fetch": "^2.7.0",
     "pino": "^8.0.0",
     "qrcode-terminal": "^0.12.0"
