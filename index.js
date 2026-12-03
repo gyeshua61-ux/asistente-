@@ -2,6 +2,7 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
+const qrcode = require('qrcode-terminal'); // 🔥 LIBRERÍA PARA EL QR
 
 let sock = null; 
 
@@ -34,7 +35,7 @@ async function startBot() {
 
     sock = makeWASocket({
         version, auth: state, logger: pino({ level: "silent" }),
-        printQRInTerminal: true, // 🔥 CAMBIO AQUÍ: Ahora usará Código QR 🔥
+        printQRInTerminal: false, // Lo dejamos falso
         browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
         syncFullHistory: false, 
@@ -46,7 +47,17 @@ async function startBot() {
     sock.ev.on("creds.update", saveCreds);
 
     sock.ev.on("connection.update", async (update) => {
-        const { connection, lastDisconnect } = update;
+        const { connection, lastDisconnect, qr } = update;
+        
+        // 🔥 AQUÍ SE DIBUJA EL CÓDIGO QR EN LOS LOGS 🔥
+        if (qr) {
+            console.log("\n==================================================");
+            console.log("📸 ESCANEA ESTE CÓDIGO QR CON TU WHATSAPP 📸");
+            console.log("==================================================\n");
+            qrcode.generate(qr, { small: true });
+            console.log("\n==================================================\n");
+        }
+
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
         if (connection === "open") {
