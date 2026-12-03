@@ -41,7 +41,7 @@ async function startBot() {
         shouldSyncHistoryMessage: () => false, 
     });
 
-    global.sock = sock; // 🔥 IMPORTANTE: Para que los recordatorios del clan funcionen
+    global.sock = sock; 
 
     sock.ev.on("creds.update", saveCreds);
     let pairingRequested = false;
@@ -71,21 +71,19 @@ async function startBot() {
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             
-            if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-                console.log("⚠️ Sesión cerrada o inválida. Borrando auth_info...");
+            // 🔥 EL ARREGLO ESTÁ AQUÍ: Solo borra si TÚ cierras sesión desde el teléfono 🔥
+            if (statusCode === DisconnectReason.loggedOut) {
+                console.log("⚠️ Sesión cerrada desde el teléfono. Borrando auth_info...");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
                 setTimeout(() => startBot(), 3000);
-            } else if (statusCode === DisconnectReason.restartRequired) {
-                console.log("🔄 Reinicio requerido. Reconectando...");
-                setTimeout(() => startBot(), 2000); 
             } else {
-                console.log("📡 Conexión perdida. Reconectando en 5s...");
+                // Si es un error de red o de cifrado (Bad MAC), NO borra el volumen. Se reconecta.
+                console.log("📡 Conexión perdida temporalmente. Reconectando en 5s sin borrar sesión...");
                 setTimeout(() => startBot(), 5000); 
             }
         }
     });
 
-    // 🔥 ESCUCHA DE MENSAJES 🔥
     sock.ev.on("messages.upsert", async (upsert) => {
         if (upsert.type !== "notify") return; 
         const msg = upsert.messages[0];
@@ -98,17 +96,16 @@ async function startBot() {
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
         
+        // Arreglo para que no falle el cifrado en el chat de "Tú"
         const m = {
             chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
             reply: (t) => {
                 let payload = { text: t };
-                // Arreglo para no citar en el chat propio
                 if (chat !== sender) { payload.quoted = msg; }
                 return sock.sendMessage(chat, payload);
             },
         };
         
-        // Arreglo para aceptar guiones
         const prefixMatch = text.match(/^[.#/!]([a-zA-Z0-9_-]+)/i);
         const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
 
@@ -135,7 +132,7 @@ async function startBot() {
         }
     });
 
-    // 🔥 ESCUCHA DE NUEVOS MIEMBROS (PARA LA BIENVENIDA) 🔥
+    // Detector de nuevos miembros para la bienvenida del clan
     sock.ev.on('group-participants.update', async (update) => {
         try {
             const { id, participants, action } = update;
