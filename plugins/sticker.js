@@ -42,7 +42,7 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
     // ---------- COMANDO .s+a (Sticker con audio REAL) ----------
     if (command === 's+a') {
         if (!isVideo) return m.reply(`⚠️ Responde a un *video* con *${usedPrefix}s+a*`);
-        
+
         const tmpIn = getTempPath('mp4');
         const tmpWebp = getTempPath('webp');
         const tmpOgg = getTempPath('ogg');
@@ -82,8 +82,12 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
             const oggBuffer = fs.readFileSync(tmpOgg);
 
             // 3. Enviar usando la función nativa de audio-sticker
-            await sendSoundSticker(conn, m.chat, { sticker: webpBuffer, audio: oggBuffer }, { quoted: m });
-            
+            await sendSoundSticker(conn, m.chat, {
+                sticker: webpBuffer,
+                audio: oggBuffer,
+                seconds: 5
+            }, { quoted: m });
+
             // Limpieza
             [tmpIn, tmpWebp, tmpOgg].forEach(f => { if (fs.existsSync(f)) fs.unlinkSync(f); });
 
