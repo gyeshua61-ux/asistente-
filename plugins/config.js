@@ -1,3 +1,4 @@
+// plugins/config.js
 const fs = require('fs');
 const path = require('path');
 
@@ -14,7 +15,7 @@ function guardarConfig() {
 
 let handler = async (m, { conn, command, text, usedPrefix }) => {
     
-    // --- COMANDOS DE ADMINISTRACIÓN (LIBRES PARA CUALQUIERA) ---
+    // --- COMANDOS DE ADMINISTRACIÓN ---
     if (command === 'grupos' || command === 'grupo') {
         config.grupos = text === 'on';
         guardarConfig();
@@ -66,4 +67,4 @@ handler.before = async function (m) {
 };
 
 handler.command = /^(grupos|grupo|privado|limite|listagrupos|permitir|quitar)$/i;
-module.exports = handler;
+module.exports = handler; 
