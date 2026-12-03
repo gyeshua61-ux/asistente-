@@ -1,18 +1,34 @@
 const fs = require('fs');
-const CONFIG_FILE = './config_bot.json';
+const path = require('path');
 
-let config = { grupos: true, privado: true, limite: false, permitidos: [] };
+// Guardamos los datos en el volumen seguro de Railway
+const CONFIG_FILE = path.join(__dirname, '..', 'auth_info', 'config_bot.json');
+
+let config = { grupos: true, privado: true, limite: false, permitidos: [], owner: null };
+
 if (fs.existsSync(CONFIG_FILE)) {
     try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8')); } catch (e) {}
 }
-function guardarConfig() { fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); }
+function guardarConfig() { 
+    try { fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); } catch (e) { console.log(e); }
+}
 
 let handler = async (m, { conn, command, text, usedPrefix }) => {
-    const OWNER_NUMBER = process.env.PHONE_NUMBER ? process.env.PHONE_NUMBER.replace(/[^0-9]/g, '') : ''; 
-    const isOwner = m.sender.includes(OWNER_NUMBER);
+    
+    // 🚨 SISTEMA DE AUTO-RECLAMO 🚨
+    // Si el bot no tiene dueño, la primera persona que use un comando de admin se vuelve el dueño.
+    if (!config.owner) {
+        config.owner = m.sender; // Guarda tu número
+        guardarConfig();
+        m.reply('👑 *¡Felicidades!* Has sido registrado como el dueño absoluto de este bot. A partir de ahora, solo tú puedes usar los comandos de administración.');
+    }
 
-    if (!isOwner) return m.reply('❌ Solo el dueño del bot puede usar este comando.');
+    // Verificamos si el que escribe es el dueño
+    if (m.sender !== config.owner) {
+        return m.reply('❌ Solo el dueño del bot puede usar este comando.');
+    }
 
+    // --- COMANDOS DE ADMINISTRACIÓN ---
     if (command === 'grupos') {
         config.grupos = text === 'on';
         guardarConfig();
@@ -49,12 +65,12 @@ let handler = async (m, { conn, command, text, usedPrefix }) => {
     }
 };
 
-// Escudo de seguridad que filtra mensajes
+// Este "before" permite que los stickers y otros comandos fluyan libres
 handler.before = async function (m) {
     if (m.fromMe) return false;
-    if (!m.isGroup && !config.privado) return true; // Ignora privados si está off
-    if (m.isGroup && !config.grupos) return true; // Ignora grupos si está off
-    if (m.isGroup && config.permitidos.length > 0 && !config.permitidos.includes(m.chat)) return true; // Filtro de lista blanca
+    if (!m.isGroup && !config.privado) return true; 
+    if (m.isGroup && !config.grupos) return true; 
+    if (m.isGroup && config.permitidos.length > 0 && !config.permitidos.includes(m.chat)) return true;
     return false;
 };
 
