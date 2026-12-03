@@ -1,8 +1,33 @@
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } = require("@whiskeysockets/baileys");
+const pino = require("pino");
+const fs = require("fs");
+const path = require("path");
+
+const PHONE_NUMBER = process.env.PHONE_NUMBER;
+let sock = null; 
+
+const plugins = {};
+function cargarPlugins() {
+    const dir = path.join(__dirname, "plugins");
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+    const files = fs.readdirSync(dir).filter(f => f.endsWith(".js"));
+    for (const file of files) {
+        try {
+            delete require.cache[require.resolve(path.join(dir, file))];
+            const plugin = require(path.join(dir, file));
+            if (plugin) plugins[file] = plugin;
+            console.log("✅ Plugin cargado: " + file);
+        } catch (e) {
+            console.log("❌ Error cargando " + file + ": " + e.message);
+        }
+    }
+}
+cargarPlugins();
+
 async function startBot() {
     if (sock) { try { sock.ev.removeAllListeners(); if (sock.ws) sock.ws.close(); } catch (e) {} sock = null; }
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    // Aseguramos que la carpeta auth_info exista
     if (!fs.existsSync('./auth_info')) fs.mkdirSync('./auth_info', { recursive: true });
 
     const { state, saveCreds } = await useMultiFileAuthState("auth_info");
@@ -15,7 +40,6 @@ async function startBot() {
         auth: state, 
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        // 🔥 CAMBIO 1: Usar Ubuntu en lugar de macOS para evitar rechazos
         browser: Browsers.ubuntu("Chrome"), 
         connectTimeoutMs: 60000, 
         keepAliveIntervalMs: 30000,
@@ -35,7 +59,6 @@ async function startBot() {
             pairingRequested = true;
             try {
                 let cleanNumber = PHONE_NUMBER.replace(/[^0-9]/g, '');
-                // 🔥 CAMBIO 2: Aumentar el tiempo a 6 segundos para que el socket esté 100% listo
                 console.log("⏳ Preparando socket para emparejamiento...");
                 await new Promise(r => setTimeout(r, 6000)); 
                 
@@ -58,18 +81,74 @@ async function startBot() {
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log("⚠️ Sesión inválida o expirada. Borrando auth_info.");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-                
-                // 🔥 CAMBIO 3: En lugar de apagar el bot por completo, intentamos reiniciar de nuevo
-                // Esto evita que tengas que hacer un redeploy manual si el código falla.
                 console.log("🔄 Reiniciando el proceso de emparejamiento en 10 segundos...");
                 setTimeout(() => startBot(), 10000);
             } else {
                 console.log(`📡 Conexión perdida (Código: ${statusCode}). Reconectando en 5 segundos...`);
-                // Bajé el tiempo a 5 segundos para que no pierdas el código si hay un micro-corte
                 setTimeout(() => startBot(), 5000); 
             }
         }
     });
-    
-    // ... (El resto de tu código de mensajes y grupos se queda igual) ...
+
+    sock.ev.on("messages.upsert", async (upsert) => {
+        if (upsert.type !== "notify") return; 
+        const msg = upsert.messages[0];
+        if (!msg.message) return;
+
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        if (!text) return; 
+
+        const chat = msg.key.remoteJid;
+        const isGroup = chat.endsWith("@g.us");
+        const sender = isGroup ? msg.key.participant : chat;
+        
+        const m = {
+            chat, sender, isGroup, text, key: msg.key, fromMe: msg.key.fromMe,
+            reply: (t) => {
+                let payload = { text: t };
+                if (chat !== sender) { payload.quoted = msg; }
+                return sock.sendMessage(chat, payload);
+            },
+        };
+        
+        const prefixMatch = text.match(/^[.#/!]([a-zA-Z0-9_-]+)/i);
+        const command = prefixMatch ? prefixMatch[1].toLowerCase() : null;
+
+        for (const [name, plugin] of Object.entries(plugins)) {
+            if (typeof plugin.before === "function") {
+                try {
+                    if (m.fromMe) continue; 
+                    const detener = await plugin.before(m, { conn: sock });
+                    if (detener === true) return; 
+                } catch (e) { console.log("Error before " + name + ": " + e.message); }
+            }
+        }
+        
+        if (command) {
+            console.log(`📩 Comando recibido: "${text}"`);
+            for (const [name, plugin] of Object.entries(plugins)) {
+                if (plugin.command && plugin.command.test(command)) {
+                    try {
+                        await plugin(m, { conn: sock, text: text.replace(/^[.#/!][a-zA-Z0-9_-]+\s*/i, ""), command, usedPrefix: "." });
+                    } catch (e) { console.log("Error cmd " + name + ": " + e.message); }
+                    return;
+                }
+            }
+        }
+    });
+
+    sock.ev.on('group-participants.update', async (update) => {
+        try {
+            const { id, participants, action } = update;
+            if (action === 'add') {
+                for (const user of participants) {
+                    if (plugins['bot-clanes.js'] && typeof plugins['bot-clanes.js'].bienvenida === 'function') {
+                        await plugins['bot-clanes.js'].bienvenida(sock, id, user);
+                    }
+                }
+            }
+        } catch (e) { console.log('Error en evento de grupo:', e.message); }
+    });
+}
+startBot();
 
