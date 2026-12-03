@@ -23,6 +23,7 @@ let handler = async (m, { conn, usedPrefix }) => {
         }
         const isPrivileged = privilegiados.includes(m.sender);
 
+        // Solo los admins del grupo o los autorizados pueden ver el menú en grupos
         if (!isAdmin && !isPrivileged) {
             return m.reply('❌ Solo los administradores del grupo o usuarios autorizados pueden ver el menú.');
         }
@@ -40,6 +41,7 @@ _Estas son las funciones que tengo activas:_
 *💬 MODO AMIGOS (IA CASUAL)*
 • ${usedPrefix}activar-amigo [número]
 • ${usedPrefix}desactivar-amigo [número]
+_(Respuesta automática a desconocidos)_
 
 *🛒 CATÁLOGO DE PRODUCTOS*
 • ${usedPrefix}catalogo
@@ -49,17 +51,18 @@ _Estas son las funciones que tengo activas:_
 *🛡️ MODERACIÓN DE GRUPOS*
 • ${usedPrefix}guardian on / off
 • ${usedPrefix}ranking
-• ${usedPrefix}ban @usuario
+• ${usedPrefix}ban @usuario (Solo Admins)
 • ${usedPrefix}activar-admin [número]
 
 *🎮 CLAN DE GARENA (JUEGOS)*
-• ${usedPrefix}menu-clan (Ver menú de juegos)
+• ${usedPrefix}menu-clan (Ver menú del clan)
 • ${usedPrefix}abrir-sala / ${usedPrefix}unirse
+• ${usedPrefix}guerra / ${usedPrefix}dado
 
 *🎲 HERRAMIENTAS Y DIVERSIÓN*
 • ${usedPrefix}clima [ciudad]
 • ${usedPrefix}meme
-• ${usedPrefix}waifu
+• ${usedPrefix}waifu (Imagen anime)
 
 *👑 CREADOR DEL BOT*
 • Nombre: *${NOMBRE_CREADOR}* 🎤🔥
