@@ -1,8 +1,17 @@
 const fs = require('fs');
 const DB_PRIVILEGIADOS = './db_privilegiados.json';
 
+// 🔥 TUS DATOS 🔥
+const NUMERO_CREADOR = "584262248675"; 
+const NOMBRE_CREADOR = "MC AURA"; 
+const LINK_WA = `https://wa.me/${NUMERO_CREADOR}`; 
+const USER_IG = "yeshua_229"; 
+const LINK_IG = `https://instagram.com/${USER_IG}`; 
+const LINK_GITHUB = "https://github.com/gyeshua61-ux/asistente-";
+
 let handler = async (m, { conn, usedPrefix }) => {
     
+    // --- FILTRO DE SEGURIDAD PARA GRUPOS ---
     if (m.isGroup) {
         const groupMetadata = await conn.groupMetadata(m.chat);
         const participant = groupMetadata.participants.find(p => p.id === m.sender);
@@ -19,6 +28,7 @@ let handler = async (m, { conn, usedPrefix }) => {
         }
     }
 
+    // --- TEXTO DEL MENÚ ---
     let menu = `
 *🤖 HOLA, SOY AURA 🤖*
 _Estas son las funciones que tengo activas:_
@@ -30,7 +40,6 @@ _Estas son las funciones que tengo activas:_
 *💬 MODO AMIGOS (IA CASUAL)*
 • ${usedPrefix}activar-amigo [número]
 • ${usedPrefix}desactivar-amigo [número]
-_(Los números desconocidos reciben respuesta automática)_
 
 *🛒 CATÁLOGO DE PRODUCTOS*
 • ${usedPrefix}catalogo
@@ -47,10 +56,40 @@ _(Los números desconocidos reciben respuesta automática)_
 • ${usedPrefix}menu-clan (Ver menú de juegos)
 • ${usedPrefix}abrir-sala / ${usedPrefix}unirse
 
+*🎲 HERRAMIENTAS Y DIVERSIÓN*
+• ${usedPrefix}clima [ciudad]
+• ${usedPrefix}meme
+• ${usedPrefix}waifu
+
+*👑 CREADOR DEL BOT*
+• Nombre: *${NOMBRE_CREADOR}* 🎤🔥
+• WhatsApp: ${LINK_WA}
+• Instagram: ${LINK_IG}
+• GitHub: ${LINK_GITHUB}
+
 *Recuerda que puedes usar:* \`.\`, \`#\`, \`/\` o \`!\`
 `;
 
-    await m.reply(menu.trim());
+    // --- TARJETA DE CONTACTO (vCard) ---
+    const vcard = 'BEGIN:VCARD\n' 
+                + 'VERSION:3.0\n' 
+                + `FN:${NOMBRE_CREADOR}\n` 
+                + `TEL;type=CELL;type=VOICE;waid=${NUMERO_CREADOR}:+${NUMERO_CREADOR}\n` 
+                + 'END:VCARD';
+
+    // Enviamos el menú de texto
+    await conn.sendMessage(m.chat, { 
+        text: menu.trim(), 
+        mentions: [`${NUMERO_CREADOR}@s.whatsapp.net`] 
+    }, { quoted: m });
+
+    // Enviamos la tarjeta de contacto
+    await conn.sendMessage(m.chat, { 
+        contacts: { 
+            displayName: NOMBRE_CREADOR, 
+            contacts: [{ vcard }] 
+        } 
+    }, { quoted: m });
 };
 
 handler.command = /^(menu|help|comandos)$/i;
