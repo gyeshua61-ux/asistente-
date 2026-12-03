@@ -1,25 +1,21 @@
 let handler = async (m, { conn, usedPrefix }) => {
     
-    // 🔥 TUS ENLACES OFICIALES 🔥
     const LINK_CANAL = "https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U"; 
     const LINK_GRUPO = "https://chat.whatsapp.com/HKSYrNRs01YEXLDlgkjPTe"; 
     const LINK_GITHUB = "https://github.com/gyeshua61-ux/asistente-"; 
 
-    // Verificación de admin para el menú en grupos
-    try {
-        if (m.isGroup) {
-            const groupMetadata = await conn.groupMetadata(m.chat);
-            const participant = groupMetadata.participants.find(p => p.id === m.sender);
-            const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
-            
-            // Si quieres que cualquiera vea el menú en el grupo, comenta o borra esta línea:
-            // if (!isAdmin) return m.reply('❌ Solo los administradores del grupo pueden usar este comando.');
-        }
-    } catch (e) {}
-
     let menu = `
 *🤖 HOLA, SOY AURA 🤖*
 _Estas son las funciones que tengo activas:_
+
+*🖼️ CREADOR DE STICKERS (LIBRE PARA TODOS)*
+• ${usedPrefix}s (Responde a foto/video)
+• ${usedPrefix}s "texto" (Sticker con texto)
+• ${usedPrefix}s+a (Video con audio)
+• ${usedPrefix}toimg (Sticker a imagen)
+• ${usedPrefix}tomp4 (Sticker a video)
+• ${usedPrefix}recortar (Recorta a 1:1)
+• ${usedPrefix}s-name "paquete" "autor"
 
 *💼 ATENCIÓN AL CLIENTE (EMPRESA)*
 • ${usedPrefix}activar [número] 
@@ -34,15 +30,6 @@ _Estas son las funciones que tengo activas:_
 • ${usedPrefix}precio [producto]
 • ${usedPrefix}agregar [nombre] | [precio] | [link]
 
-*🖼️ CREADOR DE STICKERS*
-• ${usedPrefix}s (Responde a foto/video)
-• ${usedPrefix}s "texto" (Sticker con texto)
-• ${usedPrefix}s+a (Sticker de video con sonido)
-• ${usedPrefix}toimg (Sticker a Imagen)
-• ${usedPrefix}tomp4 (Sticker a Video)
-• ${usedPrefix}recortar (Recorta a 1:1)
-• ${usedPrefix}s-name "paquete" "autor"
-
 *🛡️ MODERACIÓN DE GRUPOS*
 • ${usedPrefix}guardian on / off
 • ${usedPrefix}ranking
@@ -54,11 +41,12 @@ _Estas son las funciones que tengo activas:_
 • ${usedPrefix}abrir-sala / ${usedPrefix}unirse
 • ${usedPrefix}guerra / ${usedPrefix}dado
 
-*⚙️ AJUSTES DEL BOT (Dueño)*
-• ${usedPrefix}grupos on/off (Activar en grupos)
-• ${usedPrefix}privado on/off (Activar en privado)
-• ${usedPrefix}limite on/off (Límite de comandos)
-• ${usedPrefix}listagrupos (Ver mis grupos)
+*⚙️ AJUSTES DEL DUEÑO*
+_(La primera vez escribe .grupos on para reclamar el bot)_
+• ${usedPrefix}grupos on/off 
+• ${usedPrefix}privado on/off 
+• ${usedPrefix}limite on/off 
+• ${usedPrefix}listagrupos 
 • ${usedPrefix}permitir / ${usedPrefix}quitar [ID]
 
 *🎲 HERRAMIENTAS*
@@ -82,4 +70,3 @@ handler.command = /^(menu|help|comandos)$/i;
 handler.tags = ['main'];
 handler.help = ['menu'];
 module.exports = handler;
-
