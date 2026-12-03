@@ -35,7 +35,7 @@ async function startBot() {
 
     sock = makeWASocket({
         version, auth: state, logger: pino({ level: "silent" }),
-        printQRInTerminal: false, // Usaremos el código de 8 dígitos
+        printQRInTerminal: false,
         browser: Browsers.macOS("Chrome"),
         connectTimeoutMs: 60000, keepAliveIntervalMs: 30000,
         syncFullHistory: false, 
@@ -43,7 +43,6 @@ async function startBot() {
     });
 
     global.sock = sock; 
-
     sock.ev.on("creds.update", saveCreds);
     let pairingRequested = false;
 
@@ -51,7 +50,6 @@ async function startBot() {
         const { connection, lastDisconnect } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
 
-        // 🔥 AQUÍ SE GENERA EL CÓDIGO DE 8 DÍGITOS 🔥
         if (connection === "connecting" && !sock.authState.creds.registered && !pairingRequested) {
             pairingRequested = true;
             try {
@@ -73,15 +71,15 @@ async function startBot() {
         if (connection === "close") {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             
-            // 🔥 PROTECCIÓN DE VOLUMEN: Solo borra si tú cierras sesión desde el teléfono 🔥
             if (statusCode === DisconnectReason.loggedOut) {
-                console.log("⚠️ Sesión cerrada desde el teléfono. Borrando auth_info...");
+                console.log("⚠️ Sesión inválida. Borrando auth_info y DETENIENDO el bot para evitar bloqueos.");
                 try { fs.rmSync('./auth_info', { recursive: true, force: true }); } catch (e) {}
-                setTimeout(() => startBot(), 3000);
+                // 🔥 YA NO SE REINICIA SOLO. Se queda apagado para no saturar WhatsApp.
+                console.log("🛑 BOT DETENIDO. Por favor, haz un Redeploy manual en Railway cuando estés listo para poner el código.");
             } else {
-                // Si es un error de red, NO borra el volumen. Se reconecta.
-                console.log("📡 Conexión perdida temporalmente. Reconectando en 5s sin borrar sesión...");
-                setTimeout(() => startBot(), 5000); 
+                console.log("📡 Conexión perdida. Esperando 1 minuto antes de reconectar...");
+                // Ahora espera 1 minuto en lugar de 5 segundos
+                setTimeout(() => startBot(), 60000); 
             }
         }
     });
