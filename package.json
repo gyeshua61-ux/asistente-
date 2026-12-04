@@ -1,7 +1,10 @@
 {
-  "name": "asistente",
+  "name": "aura-bot",
   "version": "1.0.0",
+  "description": "Asistente virtual con IA, gestor de clanes y creador de stickers para WhatsApp",
   "main": "index.js",
+  "author": "MC AURA (Gyeshua)",
+  "license": "MIT",
   "engines": {
     "node": "20.x"
   },
