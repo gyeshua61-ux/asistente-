@@ -167,8 +167,16 @@ async function sendSoundSticker(sock, jid, { sticker, audio, seconds, waveform }
     generateWAMessageContent({ sticker }, { upload }),
     prepareWAMessageMedia({ audio, mimetype: 'audio/ogg; codecs=opus' }, { upload }),
   ]);
+  
   if (seconds) audioMessage.seconds = Math.round(seconds);
-  if (waveform) audioMessage.waveform = waveform;
+  
+  // 🔥 EL TRUCO: Inyectamos un waveform (barritas de sonido) falso para forzar a WhatsApp a reproducirlo
+  if (waveform) {
+      audioMessage.waveform = waveform;
+  } else {
+      audioMessage.waveform = new Uint8Array(64).fill(50); // 64 barritas falsas
+  }
+  audioMessage.ptt = false;
 
   const built = generateWAMessageFromContent(jid, stickerContent, {
     userJid: sock.user?.id,
@@ -176,7 +184,6 @@ async function sendSoundSticker(sock, jid, { sticker, audio, seconds, waveform }
   });
   const { stickerMessage, messageContextInfo } = built.message;
   
-  // 🛠️ FIX: Estructura limpia para Baileys v7
   const content = {
       audioStickerMessage: {
           message: {
@@ -198,10 +205,8 @@ async function sendSoundSticker(sock, jid, { sticker, audio, seconds, waveform }
 
   await sock.relayMessage(jid, content, { messageId: built.key.id });
   
-  // Devolvemos el mensaje construido para que Baileys sepa qué envió
   built.message = { stickerMessage: content.audioStickerMessage.message.stickerMessage };
   return built;
 }
 
 module.exports = { installSoundStickerSupport, sendSoundSticker };
-    
