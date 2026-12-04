@@ -1,7 +1,23 @@
+# Dependencias
 node_modules/
+
+# Sesión de WhatsApp (¡NUNCA subir esto!)
 auth_info/
-.env
-database.json
-memoria_maestra.json
-catalogo.json
+
+# Carpeta de bases de datos (clanes, tienda, etc.)
+database/
+
+# Archivos JSON privados del bot
 database_grupos.json
+db_privilegiados.json
+db_amigos.json
+db_empresa.json
+memoria_amigos.json
+memoria_empresa.json
+
+# Variables de entorno
+.env
+
+# Archivos basura del sistema
+.DS_Store
+Thumbs.db
