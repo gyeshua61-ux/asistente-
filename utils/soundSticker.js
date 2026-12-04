@@ -1,9 +1,8 @@
 // utils/soundSticker.js
 'use strict';
 
-// Campos correctos para WhatsApp Web / Baileys v7
-const AUDIO_STICKER_WRAPPER_FIELD = 1074; // Message.audioStickerMessage (FutureProofMessage)
-const STICKER_AUDIO_FIELD = 210;          // StickerMessage.audioMessage
+const AUDIO_STICKER_WRAPPER_FIELD = 1074;
+const STICKER_AUDIO_FIELD = 210;
 const STICKER_PREMIUM_FIELD = 24;
 const CONTEXT_INFO_FIELD = 17;
 const MEDIA_DOMAIN_INFO_FIELD = 74;
@@ -67,7 +66,6 @@ function installSoundStickerSupport(proto, logger) {
   const AudioMessage = proto.Message.AudioMessage;
   const originalDecode = Message.decode.bind(Message);
 
-  // --- DECODE (para leer stickers con audio entrantes) ---
   Message.decode = function decode(reader, length) {
     let raw;
     if (reader instanceof Uint8Array) {
@@ -83,12 +81,12 @@ function installSoundStickerSupport(proto, logger) {
     try {
       const wrapper = findField(raw, AUDIO_STICKER_WRAPPER_FIELD);
       if (!wrapper) return msg;
-      const innerBytes = findField(wrapper, 1); // FutureProofMessage.message
+      const innerBytes = findField(wrapper, 1);
       if (!innerBytes) return msg;
 
       const inner = originalDecode(innerBytes);
       if (inner.stickerMessage) {
-        const stickerBytes = findField(innerBytes, 26); // StickerMessage en Message
+        const stickerBytes = findField(innerBytes, 26);
         const audioBytes = stickerBytes && findField(stickerBytes, STICKER_AUDIO_FIELD);
         if (audioBytes) inner.stickerMessage.audioMessage = AudioMessage.decode(audioBytes);
       }
@@ -111,7 +109,6 @@ function installEncode(proto) {
   const { Message } = proto;
   const { StickerMessage, AudioMessage, FutureProofMessage } = Message;
 
-  // --- Patch StickerMessage.encode (añadir audioMessage en campo 210) ---
   if (!('audioMessage' in StickerMessage.prototype)) {
     const encodeSticker = StickerMessage.encode.bind(StickerMessage);
     StickerMessage.encode = function encode(m, w) {
@@ -137,7 +134,6 @@ function installEncode(proto) {
     };
   }
 
-  // --- Patch Message.encode (añadir audioStickerMessage en campo 1074) ---
   if (!('audioStickerMessage' in Message.prototype)) {
     const encodeMessage = Message.encode.bind(Message);
     Message.encode = function encode(m, w) {
@@ -179,22 +175,33 @@ async function sendSoundSticker(sock, jid, { sticker, audio, seconds, waveform }
     quoted: options.quoted,
   });
   const { stickerMessage, messageContextInfo } = built.message;
-  stickerMessage.audioMessage = audioMessage;
-
-  stickerMessage.isAnimated = isAnimatedWebp(sticker);
-  stickerMessage.stickerSentTs = Date.now();
-  stickerMessage.isAvatar = false;
-  stickerMessage.isAiSticker = false;
-  stickerMessage.isLottie = false;
-  stickerMessage.premium = 0;
-
-  const content = Object.create({ stickerMessage });
-  content.audioStickerMessage = { message: { stickerMessage } };
+  
+  // 🛠️ FIX: Estructura limpia para Baileys v7
+  const content = {
+      audioStickerMessage: {
+          message: {
+              stickerMessage: {
+                  ...stickerMessage,
+                  audioMessage: audioMessage,
+                  isAnimated: isAnimatedWebp(sticker),
+                  stickerSentTs: Date.now(),
+                  isAvatar: false,
+                  isAiSticker: false,
+                  isLottie: false,
+                  premium: 0
+              }
+          }
+      }
+  };
+  
   if (messageContextInfo) content.messageContextInfo = messageContextInfo;
 
   await sock.relayMessage(jid, content, { messageId: built.key.id });
-  built.message = { stickerMessage };
+  
+  // Devolvemos el mensaje construido para que Baileys sepa qué envió
+  built.message = { stickerMessage: content.audioStickerMessage.message.stickerMessage };
   return built;
 }
 
 module.exports = { installSoundStickerSupport, sendSoundSticker };
+    
