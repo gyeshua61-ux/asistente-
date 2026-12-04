@@ -5,15 +5,11 @@ const path = require("path");
 
 // 🛡️ ESCUDO GLOBAL
 process.on('unhandledRejection', (reason, promise) => {
-    if (reason?.message?.includes('MAC incorrecta') || reason?.message?.includes('Bad MAC') || reason?.message?.includes('No se pudo descifrar')) {
-        return;
-    }
+    if (reason?.message?.includes('MAC incorrecta') || reason?.message?.includes('Bad MAC') || reason?.message?.includes('No se pudo descifrar')) return;
     console.log('⚠️ Error no manejado:', reason);
 });
 process.on('uncaughtException', (err) => {
-    if (err?.message?.includes('MAC incorrecta') || err?.message?.includes('Bad MAC')) {
-        return;
-    }
+    if (err?.message?.includes('MAC incorrecta') || err?.message?.includes('Bad MAC')) return;
     console.log('⚠️ Excepción no capturada:', err);
 });
 
@@ -79,9 +75,6 @@ async function startBot() {
     sock.ev.on("creds.update", saveCreds);
     let pairingCodeRequested = false;
 
-    // ================================================================
-    // CONNECTION UPDATE
-    // ================================================================
     sock.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect, qr } = update;
         if (connection) console.log(`🔌 Estado: ${connection}`);
@@ -120,9 +113,6 @@ async function startBot() {
         }
     });
 
-    // ================================================================
-    // 🎉 BIENVENIDA A NUEVOS MIEMBROS DE GRUPO
-    // ================================================================
     sock.ev.on("group-participants.update", async (update) => {
         try {
             const { id, participants, action } = update;
@@ -130,18 +120,13 @@ async function startBot() {
             for (const user of participants) {
                 for (const [name, plugin] of Object.entries(plugins)) {
                     if (typeof plugin.bienvenida === "function") {
-                        try {
-                            await plugin.bienvenida(sock, id, user);
-                        } catch (e) { console.log("Error bienvenida " + name + ": " + e.message); }
+                        try { await plugin.bienvenida(sock, id, user); } catch (e) { console.log("Error bienvenida " + name + ": " + e.message); }
                     }
                 }
             }
         } catch (e) { console.log("Error group-participants:", e.message); }
     });
 
-    // ================================================================
-    // 📩 MENSAJES ENTRANTES
-    // ================================================================
     sock.ev.on("messages.upsert", async (upsert) => {
         if (upsert.type !== "notify") return;
         const msg = upsert.messages[0];
@@ -155,7 +140,6 @@ async function startBot() {
         const isGroup = chat.endsWith("@g.us");
         const sender = isGroup ? msg.key.participant : chat;
 
-        // 🔹 Extraer contextInfo de CUALQUIER tipo de mensaje
         const contextInfo =
             msg.message.extendedTextMessage?.contextInfo ||
             msg.message.imageMessage?.contextInfo ||
@@ -170,12 +154,14 @@ async function startBot() {
         const mentionedJid = contextInfo?.mentionedJid || [];
         const pushName = msg.pushName || "";
 
-        // 🔹 Mensaje citado
         const quotedMsg = contextInfo?.quotedMessage || null;
+        
+        // 🚨 AQUÍ ESTABA EL ERROR: No se extraía el "sender" del mensaje citado.
         const quoted = quotedMsg ? {
             message: quotedMsg,
             msg: quotedMsg,
             mtype: Object.keys(quotedMsg)[0],
+            sender: contextInfo.participant || chat, // <-- ¡ARREGLADO!
             download: async () => {
                 return await downloadMediaMessage(
                     { key: { remoteJid: chat, id: contextInfo.stanzaId, participant: contextInfo.participant }, message: quotedMsg },
@@ -194,8 +180,8 @@ async function startBot() {
             message: msg.message,
             msg: msg.message,
             mtype: Object.keys(msg.message)[0],
-            mentionedJid,      // 👈 FIX
-            pushName,          // 👈 FIX
+            mentionedJid,
+            pushName,
             reply: (t) => {
                 let payload = { text: t };
                 if (chat !== sender) { payload.quoted = msg; }
@@ -219,7 +205,7 @@ async function startBot() {
 
         // 🔹 Comandos
         if (command) {
-            console.log(`📩 Comando: "${text}"`);
+            console.log(`📩 Comando: "${text}" de ${sender}`);
             for (const [name, plugin] of Object.entries(plugins)) {
                 if (plugin.command && plugin.command.test(command)) {
                     try {
