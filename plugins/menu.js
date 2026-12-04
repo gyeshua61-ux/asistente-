@@ -1,6 +1,5 @@
 // plugins/menu.js
 let handler = async (m, { conn, usedPrefix }) => {
-
     const LINK_CANAL = "https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U";
     const LINK_GRUPO = "https://chat.whatsapp.com/HKSYrNRs01YEXLDlgkjPTe";
     const LINK_GITHUB = "https://github.com/gyeshua61-ux/asistente-";
@@ -20,13 +19,13 @@ _Panel de control y automatización._
 • ${usedPrefix}activar [número]
 • ${usedPrefix}desactivar [número]
 _👉 Cómo activar:_
-_1. Desde tu chat privado: Usa el número (Ej: .activar 58412...)._
-_2. Si no tiene número visible: Responde a un mensaje suyo con el comando._
+_1. Chat Privado: Escribe el número (Ej: .activar 58412...)._
+_2. Sin número visible: Responde (cita) a un mensaje suyo y pon el comando._
 
 *🧠 MÓDULO DE CONVERSACIÓN (IA GROQ)*
 • ${usedPrefix}activar-amigo [número]
 • ${usedPrefix}desactivar-amigo [número]
-_👉 Mismo método: Usa el número, o responde a su mensaje con el comando._
+_👉 Mismo método: Usa el número, o cita su mensaje._
 
 *🛒 CATÁLOGO Y TIENDA ONLINE*
 • ${usedPrefix}catalogo (Ver todos los productos)
