@@ -1,3 +1,4 @@
+// plugins/bot-amigos.js
 const fs = require('fs');
 let fetch;
 try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
@@ -5,6 +6,9 @@ try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
 const DB_AMIGOS = './db_amigos.json';
 const DB_EMPRESA = './db_empresa.json'; 
 const MEMORIA_AMIGOS = './memoria_amigos.json';
+
+// 🔑 Leemos la clave de los entornos de Railway o del sistema
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 
 function leerDBAmigos() {
     if (fs.existsSync(DB_AMIGOS)) {
@@ -28,157 +32,168 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS
-let handler = async (m, { text, command }) => {
+// 1. COMANDOS DE ACTIVACIÓN
+let handler = async (m, { text, command, usedPrefix }) => {
     let dbAmigos = leerDBAmigos();
-    let numero = text ? text.replace(/[^0-9]/g, '') : null;
+    let targetJid = null;
+    let nombreMostrar = '';
 
-    if (!numero) return m.reply(`⚠️ Debes especificar un número. Ejemplo: *${command} 584121234567*`);
-    let jid = numero + '@s.whatsapp.net';
+    if (m.quoted) {
+        targetJid = m.quoted.sender;
+        nombreMostrar = `@${targetJid.split('@')[0]}`;
+    } else if (m.mentionedJid && m.mentionedJid.length > 0) {
+        targetJid = m.mentionedJid[0];
+        nombreMostrar = `@${targetJid.split('@')[0]}`;
+    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-]/g, ''))) {
+        let numero = text.replace(/\D/g, '');
+        targetJid = numero + '@s.whatsapp.net';
+        nombreMostrar = `+${numero}`;
+    } else if (text && text.startsWith('@')) {
+        targetJid = text.trim(); 
+        nombreMostrar = targetJid;
+    }
+
+    if (!targetJid) {
+        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n1. Responde a un mensaje suyo.\n2. Menciónalo con *@usuario*.\n3. Escribe su *número*.\n4. Escribe su *@nombredeusuario*.`);
+    }
+
+    let memoria = leerMemoria();
 
     if (command === 'activar-amigo') {
-        if (!dbAmigos.activados.includes(jid)) dbAmigos.activados.push(jid);
-        dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== jid);
+        if (!dbAmigos.activados.includes(targetJid)) dbAmigos.activados.push(targetJid);
+        dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== targetJid);
         guardarDBAmigos(dbAmigos);
         
-        // 🔥 LIMPIAMOS LA MEMORIA DE ESE CHAT PARA QUE RECIBA LA BIENVENIDA 🔥
-        let memoria = leerMemoria();
-        if (memoria[jid]) {
-            delete memoria[jid]; 
+        if (memoria[targetJid]) {
+            delete memoria[targetJid]; 
             guardarMemoria(memoria);
         }
-
-        return m.reply(`💬 *Modo Amigos Activado* para +${numero}. El bot le responderá y se presentará como asistente.`);
+        return m.reply(`💬 *Modo Amigos Activado* para ${nombreMostrar}. El bot le responderá con IA natural.`);
     }
 
     if (command === 'desactivar-amigo') {
-        if (!dbAmigos.desactivados.includes(jid)) dbAmigos.desactivados.push(jid);
-        dbAmigos.activados = dbAmigos.activados.filter(c => c !== jid);
+        if (!dbAmigos.desactivados.includes(targetJid)) dbAmigos.desactivados.push(targetJid);
+        dbAmigos.activados = dbAmigos.activados.filter(c => c !== targetJid);
         guardarDBAmigos(dbAmigos);
-        return m.reply(`🛑 *Modo Amigos Desactivado* para +${numero}. El bot lo ignorará.`);
+        return m.reply(`🛑 *Modo Amigos Desactivado* para ${nombreMostrar}. El bot lo ignorará.`);
     }
 };
 
-// 2. DETECTOR DE MENSAJES
+// 2. DETECTOR DE MENSAJES CON IA DE VERDAD
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
 
     let dbAmigos = leerDBAmigos();
-    if (dbAmigos.desactivados.includes(m.chat)) return false;
+    
+    const isActivated = dbAmigos.activados.includes(m.chat) || dbAmigos.activados.includes(m.sender);
+    const isDeactivated = dbAmigos.desactivados.includes(m.chat) || dbAmigos.desactivados.includes(m.sender);
 
-    if (!dbAmigos.activados.includes(m.chat)) {
-        try {
-            let contacto = conn.store?.contacts?.[m.chat];
-            let estaGuardado = contacto?.name || contacto?.verifiedName; 
-            if (estaGuardado) return false;
-        } catch (e) {} 
-    }
+    if (!isActivated || isDeactivated) return false;
 
     let dbEmpresa = { clientes: [] };
     if (fs.existsSync(DB_EMPRESA)) {
         try { dbEmpresa = JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) {}
     }
-    if (dbEmpresa.clientes.includes(m.chat)) return false; 
+    if (dbEmpresa.clientes.includes(m.chat) || dbEmpresa.clientes.includes(m.sender)) return false; 
 
     try {
         let memoria = leerMemoria();
         if (!memoria[m.chat]) memoria[m.chat] = [];
         
-        // 🔥 VERIFICAMOS SI ES EL PRIMER MENSAJE PARA PRESENTARSE 🔥
         let esPrimerMensaje = memoria[m.chat].length === 0;
+        let historial = memoria[m.chat].slice(-10).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
-        let historial = memoria[m.chat].slice(-8).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
-
-        let instruccion = `Eres Aura, pero en un modo muy relajado y amigable. Estás hablando con un amigo, familiar o alguien nuevo que te escribe. No uses lenguaje corporativo, no ofrezcas catálogos, no vendas nada. Sé natural, usa emojis si quieres, responde de forma corta y casual. 
-Historial:\n${historial}\nLa persona dice: "${m.text}"\nRespuesta casual:`;
+        // 🧠 PROMPT DEL SISTEMA: Personalidad libre y amplia
+        let promptSistema = `Eres Aura, una asistente virtual amigable, relajada y con mucha personalidad. Estás chateando con un amigo o familiar de tu dueño. No uses lenguaje corporativo, no vendas nada, no ofrezcas catálogos. Sé natural, usa emojis, responde de forma corta, casual y con humor si la situación lo amerita. Tienes libertad de hablar de cualquier tema.`;
+        let promptUsuario = `Historial de la charla:\n${historial}\n\nLa persona dice: "${m.text}"\nTu respuesta casual:`;
 
         let respuesta = null;
 
-        // INTENTO CON LAS APIS DE INTELIGENCIA ARTIFICIAL
-        const apiUrls = [
-            `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(instruccion)}`,
-            `https://api.betabotz.eu.org/api/search/openai?text=${encodeURIComponent(instruccion)}`
-        ];
-
-        for (let url of apiUrls) {
+        // =========================================================
+        // OPCIÓN 1: GROQ API (Llama 3.1) - ¡La mejor IA gratuita!
+        // =========================================================
+        if (GROQ_API_KEY) {
             try {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 6000); 
-                let res = await fetch(url, { signal: controller.signal });
+                const timeoutId = setTimeout(() => controller.abort(), 10000); 
+                let res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${GROQ_API_KEY}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [
+                            { role: 'system', content: promptSistema },
+                            { role: 'user', content: promptUsuario }
+                        ],
+                        max_tokens: 250,
+                        temperature: 0.8
+                    }),
+                    signal: controller.signal
+                });
                 clearTimeout(timeoutId);
                 
                 if (res.ok) {
                     let json = await res.json();
-                    let textoIA = json.data || json.result || json.message;
-                    if (textoIA && typeof textoIA === 'string' && textoIA.length > 2) {
-                        respuesta = textoIA;
-                        break; 
+                    if (json.choices && json.choices[0] && json.choices[0].message) {
+                        respuesta = json.choices[0].message.content.trim();
                     }
                 }
-            } catch (e) {}
+            } catch (e) { console.log('Fallo Groq IA, usando respaldo...'); }
         }
 
-        // DICCIONARIO SI LAS APIS FALLAN
+        // =========================================================
+        // OPCIÓN 2: APIS GRATUITAS (Si no hay Groq o falló)
+        // =========================================================
+        if (!respuesta) {
+            const apiUrls = [
+                `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(promptSistema + '\n' + promptUsuario)}`,
+                `https://api.betabotz.eu.org/api/search/openai?text=${encodeURIComponent(promptSistema + '\n' + promptUsuario)}`
+            ];
+            for (let url of apiUrls) {
+                try {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 6000); 
+                    let res = await fetch(url, { signal: controller.signal });
+                    clearTimeout(timeoutId);
+                    if (res.ok) {
+                        let json = await res.json();
+                        let textoIA = json.data || json.result || json.message;
+                        if (textoIA && typeof textoIA === 'string' && textoIA.length > 2) {
+                            respuesta = textoIA; break; 
+                        }
+                    }
+                } catch (e) {}
+            }
+        }
+
+        // =========================================================
+        // OPCIÓN 3: DICCIONARIO DE RESPALDO (Si todo falla)
+        // =========================================================
         if (!respuesta) {
             let textoUsuario = m.text.toLowerCase();
-            const diccionarioRespaldo = {
-                saludos: ["hola", "buenas", "saludos", "q tal", "qué tal", "hey"],
-                bien: ["bien", "excelente", "genial", "todo bien"],
-                mal: ["mal", "triste", "cansado", "fatal", "aburrido"],
-                haces: ["haces", "haciendo", "haciendo?"],
-                gracias: ["gracias", "te agradezco"],
-                adios: ["adios", "adiós", "chao", "hasta luego", "nos vemos"],
-                amor: ["amor", "te quiero", "te extraño"],
-                comer: ["comer", "comida", "hambre"],
-                risa: ["jaja", "jeje", "risa", "lol", "xd"]
-            };
-            const respuestasComunes = [
-                "¡Uy! Ahorita ando un poco desconectada, pero en cuanto pueda te leo. 🙏",
-                "Se me cruzaron los cables un segundo, ¿qué me decías? 😅",
-                "Mi cerebro artificial está tomando un respiro. ¿Me escribes en un ratito? 🤖💤",
-                "¡Ay! Ando con mala señal por aquí. Repíteme eso, porfa. 📡"
-            ];
-
-            let categoriaEncontrada = null;
-            for (let categoria in diccionarioRespaldo) {
-                if (diccionarioRespaldo[categoria].some(palabra => textoUsuario.includes(palabra))) {
-                    categoriaEncontrada = categoria;
-                    break;
-                }
-            }
-
-            switch (categoriaEncontrada) {
-                case 'saludos': respuesta = ["¡Hola! ¿Cómo estás?", "¡Buenas! ¿Qué cuentas?", "¡Hola! Qué bueno saber de ti. 😊"][Math.floor(Math.random() * 3)]; break;
-                case 'bien': respuesta = ["¡Me alegro mucho!", "Qué bueno, yo aquí ando.", "Excelente, ¿y qué más? ✨"][Math.floor(Math.random() * 3)]; break;
-                case 'mal': respuesta = ["Lo siento mucho. ¿Qué pasó?", "Uy, ¿necesitas hablar?", "Espero que todo mejore pronto. 🙏"][Math.floor(Math.random() * 3)]; break;
-                case 'haces': respuesta = ["Aquí ando, existiendo virtualmente jaja. ¿Y tú?", "Pensando en cómo responder mensajes 😅, ¿tú qué haces?"][Math.floor(Math.random() * 2)]; break;
-                case 'gracias': respuesta = ["¡De nada!", "Para eso estoy.", "Un placer ayudarte. 🤝"][Math.floor(Math.random() * 3)]; break;
-                case 'adios': respuesta = ["¡Nos vemos luego!", "Cuídate mucho.", "¡Hasta pronto! 👋"][Math.floor(Math.random() * 3)]; break;
-                case 'amor': respuesta = ["¡Aww, gracias! Aquí andamos.", "Eso es muy lindo de tu parte. ❤️"][Math.floor(Math.random() * 2)]; break;
-                case 'comer': respuesta = ["¡Uy, me dio hambre! ¿Qué vas a comer?", "¡Provecho! 🍔"][Math.floor(Math.random() * 2)]; break;
-                case 'risa': respuesta = ["Jajaja 😂", "Me alegra verte reír.", "Jajaja, qué bueno."][Math.floor(Math.random() * 3)]; break;
-                default: respuesta = respuestasComunes[Math.floor(Math.random() * respuestasComunes.length)]; break;
-            }
+            const respuestasComunes = ["¡Uy! Ahorita ando un poco desconectada. 🙏", "Se me cruzaron los cables, ¿qué me decías? 😅", "Mi cerebro artificial está tomando un respiro. 🤖💤"];
+            if (textoUsuario.includes('hola') || textoUsuario.includes('buenas')) respuesta = "¡Hola! ¿Cómo estás? 😊";
+            else if (textoUsuario.includes('bien')) respuesta = "¡Me alegro mucho! ✨";
+            else if (textoUsuario.includes('mal')) respuesta = "Lo siento mucho. ¿Qué pasó? 🙏";
+            else respuesta = respuestasComunes[Math.floor(Math.random() * respuestasComunes.length)];
         }
 
-        // 🔥 AGREGAMOS LA FIRMA AL FINAL SIEMPRE 🔥
         respuesta += "\n\n_🤖 Aura - Asistente Virtual_";
 
-        // 🔥 SI ES EL PRIMER MENSAJE, AGREGAMOS EL SALUDO AL PRINCIPIO 🔥
         if (esPrimerMensaje) {
-            respuesta = "¡Hola! 👋 Soy un asistente virtual de confianza. Te estaré respondiendo en nombre de mi dueño. 😊\n\n" + respuesta;
+            respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. Me activó para responderte por aquí. 😊\n\n" + respuesta;
         }
 
-        // Guardamos en la memoria
         memoria[m.chat].push({ rol: 'Persona', texto: m.text });
         memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
         if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
         guardarMemoria(memoria);
 
-        // Retraso humano
-        await new Promise(r => setTimeout(r, Math.floor(Math.random() * 1000) + 1000));
-
+        await new Promise(r => setTimeout(r, Math.floor(Math.random() * 1000) + 1500));
         await m.reply(respuesta); 
     } catch (e) { console.log('Error bot-amigos:', e); }
 
