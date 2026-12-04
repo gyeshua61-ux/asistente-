@@ -8,6 +8,12 @@ const DB_EMPRESA = './db_empresa.json';
 const MEMORIA_AMIGOS = './memoria_amigos.json';
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 
+// ✅ Función para comparar IDs sin importar si es número o @lid
+function getNumber(jid) {
+    if (!jid) return '';
+    return jid.split('@')[0].split(':')[0];
+}
+
 function leerDBAmigos() {
     if (fs.existsSync(DB_AMIGOS)) {
         try { 
@@ -30,26 +36,35 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS DE ACTIVACIÓN (Número, Menciones y Respuestas)
+// 1. COMANDOS DE ACTIVACIÓN (Sincronizado con el menú)
 let handler = async (m, { text, command, usedPrefix }) => {
     let dbAmigos = leerDBAmigos();
     let targetJid = null;
     let nombreMostrar = '';
 
+    // Método 1: Responder a un mensaje
     if (m.quoted) {
         targetJid = m.quoted.sender;
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (m.mentionedJid && m.mentionedJid.length > 0) {
-        targetJid = m.mentionedJid[0];
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-        let numero = text.replace(/\D/g, '');
-        targetJid = numero + '@s.whatsapp.net';
-        nombreMostrar = `+${numero}`;
+        nombreMostrar = `@${getNumber(targetJid)}`;
+    } else {
+        // Método 2: Mencionar con @
+        let mentioned = m.mentionedJid?.[0] || 
+                        m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || 
+                        m.message?.contextInfo?.mentionedJid?.[0];
+
+        if (mentioned) {
+            targetJid = mentioned;
+            nombreMostrar = `@${getNumber(targetJid)}`;
+        } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
+            // Método 3: Escribir el número
+            let numero = text.replace(/\D/g, '');
+            targetJid = numero + '@s.whatsapp.net';
+            nombreMostrar = `+${numero}`;
+        }
     }
 
     if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n1. Menciónalo con su *@usuario*.\n2. Responde a un mensaje suyo.\n3. Escribe su *número* de teléfono.`);
+        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n👉 *Opción 1:* Responde a un mensaje suyo con este comando.\n👉 *Opción 2:* Escribe *@* y SELECCIONA el contacto de la lista.\n👉 *Opción 3:* Escribe su número de teléfono.`);
     }
 
     let memoria = leerMemoria();
@@ -62,14 +77,14 @@ let handler = async (m, { text, command, usedPrefix }) => {
             delete memoria[targetJid]; 
             guardarMemoria(memoria);
         }
-        return m.reply(`💬 *Modo Amigos Activado* para ${nombreMostrar}. El bot le responderá con IA natural.`);
+        return m.reply(`🧠 *Módulo de Conversación Activado* para ${nombreMostrar}. La IA Groq chateará de forma natural.`);
     }
 
     if (command === 'desactivar-amigo') {
         if (!dbAmigos.desactivados.includes(targetJid)) dbAmigos.desactivados.push(targetJid);
         dbAmigos.activados = dbAmigos.activados.filter(c => c !== targetJid);
         guardarDBAmigos(dbAmigos);
-        return m.reply(`🛑 *Modo Amigos Desactivado* para ${nombreMostrar}. El bot lo ignorará.`);
+        return m.reply(`🛑 *Módulo de Conversación Desactivado* para ${nombreMostrar}. El bot lo ignorará.`);
     }
 };
 
@@ -79,16 +94,20 @@ handler.before = async function (m, { conn }) {
     if (/^[.#/!]/.test(m.text)) return false;
 
     let dbAmigos = leerDBAmigos();
-    const isActivated = dbAmigos.activados.includes(m.chat) || dbAmigos.activados.includes(m.sender);
-    const isDeactivated = dbAmigos.desactivados.includes(m.chat) || dbAmigos.desactivados.includes(m.sender);
+    let senderNum = getNumber(m.sender);
+
+    const isActivated = dbAmigos.activados.some(jid => getNumber(jid) === senderNum);
+    const isDeactivated = dbAmigos.desactivados.some(jid => getNumber(jid) === senderNum);
 
     if (!isActivated || isDeactivated) return false;
 
+    // Evitar choque con el bot de empresa
     let dbEmpresa = { clientes: [] };
     if (fs.existsSync(DB_EMPRESA)) {
         try { dbEmpresa = JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) {}
     }
-    if (dbEmpresa.clientes.includes(m.chat) || dbEmpresa.clientes.includes(m.sender)) return false; 
+    let esClienteEmpresa = dbEmpresa.clientes.some(jid => getNumber(jid) === senderNum);
+    if (esClienteEmpresa) return false; 
 
     try {
         let memoria = leerMemoria();
