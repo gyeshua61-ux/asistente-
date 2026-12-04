@@ -17,17 +17,16 @@ _Panel de control y automatización._
 • ${usedPrefix}recortar (Ajuste cuadrado 1:1)
 
 *💼 ATENCIÓN AL CLIENTE (IA GROQ)*
-• ${usedPrefix}activar [número o @]
-• ${usedPrefix}desactivar [número o @]
+• ${usedPrefix}activar [número]
+• ${usedPrefix}desactivar [número]
 _👉 Cómo activar:_
-_1. En tu chat privado: Usa el número (Ej: .activar 58412...)._
-_2. En grupos: Usa @ y selecciona al cliente._
-_3. Para clientes sin número visible: Responde a su mensaje con el comando._
+_1. Desde tu chat privado: Usa el número (Ej: .activar 58412...)._
+_2. Si no tiene número visible: Responde a un mensaje suyo con el comando._
 
 *🧠 MÓDULO DE CONVERSACIÓN (IA GROQ)*
-• ${usedPrefix}activar-amigo [número o @]
-• ${usedPrefix}desactivar-amigo [número o @]
-_👉 Activa la IA para chatear de forma natural, rápida y fluida. Usa el número, @ o responde a un mensaje._
+• ${usedPrefix}activar-amigo [número]
+• ${usedPrefix}desactivar-amigo [número]
+_👉 Mismo método: Usa el número, o responde a su mensaje con el comando._
 
 *🛒 CATÁLOGO Y TIENDA ONLINE*
 • ${usedPrefix}catalogo (Ver todos los productos)
