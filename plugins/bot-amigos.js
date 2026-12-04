@@ -8,12 +8,6 @@ const DB_EMPRESA = './db_empresa.json';
 const MEMORIA_AMIGOS = './memoria_amigos.json';
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 
-// ✅ Función para comparar IDs sin importar si es número o @lid
-function getNumber(jid) {
-    if (!jid) return '';
-    return jid.split('@')[0].split(':')[0];
-}
-
 function leerDBAmigos() {
     if (fs.existsSync(DB_AMIGOS)) {
         try { 
@@ -36,40 +30,30 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS DE ACTIVACIÓN (Sincronizado con el menú)
+// 1. COMANDOS DE ACTIVACIÓN (Simplificado: Número o Responder)
 let handler = async (m, { text, command, usedPrefix }) => {
     let dbAmigos = leerDBAmigos();
     let targetJid = null;
     let nombreMostrar = '';
 
-    // Método 1: Responder a un mensaje
     if (m.quoted) {
+        // Opción 1: Responder a un mensaje
         targetJid = m.quoted.sender;
-        nombreMostrar = `@${getNumber(targetJid)}`;
-    } else {
-        // Método 2: Mencionar con @
-        let mentioned = m.mentionedJid?.[0] || 
-                        m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || 
-                        m.message?.contextInfo?.mentionedJid?.[0];
-
-        if (mentioned) {
-            targetJid = mentioned;
-            nombreMostrar = `@${getNumber(targetJid)}`;
-        } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-            // Método 3: Escribir el número
-            let numero = text.replace(/\D/g, '');
-            targetJid = numero + '@s.whatsapp.net';
-            nombreMostrar = `+${numero}`;
-        }
+        nombreMostrar = `@${targetJid.split('@')[0]}`;
+    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
+        // Opción 2: Escribir el número desde tu chat privado
+        let numero = text.replace(/\D/g, '');
+        targetJid = numero + '@s.whatsapp.net';
+        nombreMostrar = `+${numero}`;
     }
 
     if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n👉 *Opción 1:* Responde a un mensaje suyo con este comando.\n👉 *Opción 2:* Escribe *@* y SELECCIONA el contacto de la lista.\n👉 *Opción 3:* Escribe su número de teléfono.`);
+        return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el comando junto al número (Ej: .activar-amigo 58412...)\n👉 O responde a un mensaje de esa persona con el comando.`);
     }
 
     let memoria = leerMemoria();
 
-    if (command === 'activar-amigo') {
+    if (command.includes('activar')) {
         if (!dbAmigos.activados.includes(targetJid)) dbAmigos.activados.push(targetJid);
         dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== targetJid);
         guardarDBAmigos(dbAmigos);
@@ -80,7 +64,7 @@ let handler = async (m, { text, command, usedPrefix }) => {
         return m.reply(`🧠 *Módulo de Conversación Activado* para ${nombreMostrar}. La IA Groq chateará de forma natural.`);
     }
 
-    if (command === 'desactivar-amigo') {
+    if (command.includes('desactivar')) {
         if (!dbAmigos.desactivados.includes(targetJid)) dbAmigos.desactivados.push(targetJid);
         dbAmigos.activados = dbAmigos.activados.filter(c => c !== targetJid);
         guardarDBAmigos(dbAmigos);
@@ -94,10 +78,10 @@ handler.before = async function (m, { conn }) {
     if (/^[.#/!]/.test(m.text)) return false;
 
     let dbAmigos = leerDBAmigos();
-    let senderNum = getNumber(m.sender);
-
-    const isActivated = dbAmigos.activados.some(jid => getNumber(jid) === senderNum);
-    const isDeactivated = dbAmigos.desactivados.some(jid => getNumber(jid) === senderNum);
+    
+    // Verifica si el ID exacto del mensaje está en la lista
+    const isActivated = dbAmigos.activados.includes(m.sender) || dbAmigos.activados.includes(m.chat);
+    const isDeactivated = dbAmigos.desactivados.includes(m.sender) || dbAmigos.desactivados.includes(m.chat);
 
     if (!isActivated || isDeactivated) return false;
 
@@ -106,8 +90,10 @@ handler.before = async function (m, { conn }) {
     if (fs.existsSync(DB_EMPRESA)) {
         try { dbEmpresa = JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) {}
     }
-    let esClienteEmpresa = dbEmpresa.clientes.some(jid => getNumber(jid) === senderNum);
+    let esClienteEmpresa = dbEmpresa.clientes.includes(m.sender) || dbEmpresa.clientes.includes(m.chat);
     if (esClienteEmpresa) return false; 
+
+    console.log(`[AMIGOS] Mensaje de amigo: ${m.text}`);
 
     try {
         let memoria = leerMemoria();
@@ -115,7 +101,7 @@ handler.before = async function (m, { conn }) {
         let esPrimerMensaje = memoria[m.chat].length === 0;
         let historial = memoria[m.chat].slice(-10).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
-        let promptSistema = `Eres Aura, una asistente virtual amigable, relajada y con mucha personalidad. Estás chateando con un amigo o familiar de tu dueño. No uses lenguaje corporativo, no vendas nada. Sé natural, usa emojis, responde de forma corta, casual y con humor si la situación lo amerita.`;
+        let promptSistema = `Eres Aura, una asistente virtual amigable, relajada y con mucha personalidad. Estás chateando con un amigo o familiar de tu dueño. No uses lenguaje corporativo. Sé natural, usa emojis, responde de forma corta y casual.`;
         let promptUsuario = `Historial de la charla:\n${historial}\n\nLa persona dice: "${m.text}"\nTu respuesta casual:`;
 
         let respuesta = null;
@@ -139,7 +125,7 @@ handler.before = async function (m, { conn }) {
                     let json = await res.json();
                     if (json.choices?.[0]?.message) respuesta = json.choices[0].message.content.trim();
                 }
-            } catch (e) { console.log('Fallo Groq IA, usando respaldo...'); }
+            } catch (e) { console.log('Fallo Groq IA Amigos...'); }
         }
 
         if (!respuesta) {
@@ -162,14 +148,7 @@ handler.before = async function (m, { conn }) {
             }
         }
 
-        if (!respuesta) {
-            let textoUsuario = m.text.toLowerCase();
-            const respuestasComunes = ["¡Uy! Ahorita ando un poco desconectada. 🙏", "Se me cruzaron los cables, ¿qué me decías? 😅", "Mi cerebro artificial está tomando un respiro. 🤖💤"];
-            if (textoUsuario.includes('hola') || textoUsuario.includes('buenas')) respuesta = "¡Hola! ¿Cómo estás? 😊";
-            else if (textoUsuario.includes('bien')) respuesta = "¡Me alegro mucho! ✨";
-            else if (textoUsuario.includes('mal')) respuesta = "Lo siento mucho. ¿Qué pasó? 🙏";
-            else respuesta = respuestasComunes[Math.floor(Math.random() * respuestasComunes.length)];
-        }
+        if (!respuesta) respuesta = "¡Uy! Ahorita ando un poco desconectada. 🙏";
 
         respuesta += "\n\n_🤖 Aura - Asistente Virtual_";
         if (esPrimerMensaje) respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. Me activó para responderte por aquí. 😊\n\n" + respuesta;
@@ -185,5 +164,7 @@ handler.before = async function (m, { conn }) {
     return true; 
 };
 
-handler.command = /^(activar-amigo|desactivar-amigo)$/i;
+// Acepta singular y plural
+handler.command = /^(activar-amigos?|desactivar-amigos?)$/i;
 module.exports = handler;
+      
