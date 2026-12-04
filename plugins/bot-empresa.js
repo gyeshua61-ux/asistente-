@@ -10,6 +10,12 @@ const DB_EMPRESA = './db_empresa.json';
 const MEMORIA_EMPRESA = './memoria_empresa.json';
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 
+// ✅ Función para comparar IDs sin importar si es número o @lid
+function getNumber(jid) {
+    if (!jid) return '';
+    return jid.split('@')[0].split(':')[0];
+}
+
 function leerDB() {
     if (fs.existsSync(DB_EMPRESA)) {
         try { return JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) { return { clientes: [] }; }
@@ -71,26 +77,35 @@ async function llamarIA(promptSistema, promptUsuario, timeoutMs = 10000) {
     return null;
 }
 
-// 1. COMANDOS DE ACTIVACIÓN (Número, Menciones y Respuestas)
+// 1. COMANDOS DE ACTIVACIÓN (Sincronizado con el menú)
 let handler = async (m, { conn, text, command }) => {
     let db = leerDB();
     let targetJid = null;
     let nombreMostrar = '';
 
+    // Método 1: Responder a un mensaje
     if (m.quoted) {
         targetJid = m.quoted.sender;
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (m.mentionedJid && m.mentionedJid.length > 0) {
-        targetJid = m.mentionedJid[0];
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-        let numero = text.replace(/\D/g, '');
-        targetJid = numero + '@s.whatsapp.net';
-        nombreMostrar = `+${numero}`;
+        nombreMostrar = `@${getNumber(targetJid)}`;
+    } else {
+        // Método 2: Mencionar con @ (Busca en todos los formatos posibles de WhatsApp)
+        let mentioned = m.mentionedJid?.[0] || 
+                        m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || 
+                        m.message?.contextInfo?.mentionedJid?.[0];
+
+        if (mentioned) {
+            targetJid = mentioned;
+            nombreMostrar = `@${getNumber(targetJid)}`;
+        } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
+            // Método 3: Escribir el número en el chat privado
+            let numero = text.replace(/\D/g, '');
+            targetJid = numero + '@s.whatsapp.net';
+            nombreMostrar = `+${numero}`;
+        }
     }
 
     if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar' ? 'activar' : 'desactivar'}?*\n\n1. Menciónalo con su *@usuario*.\n2. Responde a un mensaje suyo.\n3. Escribe su *número* de teléfono.`);
+        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar' ? 'activar' : 'desactivar'}?*\n\n👉 *Opción 1:* Responde a un mensaje suyo con este comando.\n👉 *Opción 2:* Escribe *@* y SELECCIONA el contacto de la lista.\n👉 *Opción 3:* Escribe su número de teléfono (Ej: .activar 58412...).`);
     }
 
     if (command === 'activar') {
@@ -111,7 +126,11 @@ handler.before = async function (m, { conn }) {
     if (/^[.#/!]/.test(m.text)) return false;
 
     let db = leerDB();
-    if (!db.clientes.includes(m.chat) && !db.clientes.includes(m.sender)) return false;
+    let senderNum = getNumber(m.sender);
+    
+    // Compara limpiamente el número oculto o visible
+    let esCliente = db.clientes.some(cliente => getNumber(cliente) === senderNum);
+    if (!esCliente) return false;
 
     const textoCliente = m.text.trim();
     if (textoCliente.length < 2) return false;
