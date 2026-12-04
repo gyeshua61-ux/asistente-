@@ -51,38 +51,19 @@ async function llamarIA(promptSistema, promptUsuario, timeoutMs = 10000) {
             }
         } catch (e) { console.log('Fallo Groq Empresa:', e.message); }
     }
-    const apiUrls = [
-        `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(promptSistema + '\n\n' + promptUsuario)}`,
-        `https://api.betabotz.eu.org/api/search/openai?text=${encodeURIComponent(promptSistema + '\n\n' + promptUsuario)}`
-    ];
-    for (const url of apiUrls) {
-        try {
-            const ctrl = new AbortController();
-            const to = setTimeout(() => ctrl.abort(), timeoutMs);
-            const res = await fetch(url, { signal: ctrl.signal });
-            clearTimeout(to);
-            if (res.ok) {
-                const json = await res.json();
-                const txt = (json.data || json.result || json.message || '').toString().trim();
-                if (txt.length > 2) return txt;
-            }
-        } catch (e) {}
-    }
     return null;
 }
 
-// 1. COMANDOS DE ACTIVACIÓN (Simplificado: Número o Responder)
+// 1. COMANDOS DE ACTIVACIÓN
 let handler = async (m, { conn, text, command }) => {
     let db = leerDB();
     let targetJid = null;
     let nombreMostrar = '';
 
-    if (m.quoted) {
-        // Opción 1: Responder a un mensaje (Para los que no tienen número)
+    if (m.quoted && m.quoted.sender) {
         targetJid = m.quoted.sender;
         nombreMostrar = `@${targetJid.split('@')[0]}`;
     } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-        // Opción 2: Escribir el número desde tu chat privado
         let numero = text.replace(/\D/g, '');
         targetJid = numero + '@s.whatsapp.net';
         nombreMostrar = `+${numero}`;
@@ -111,21 +92,27 @@ handler.before = async function (m, { conn }) {
 
     let db = leerDB();
     
-    // Verifica si el ID exacto del mensaje está en la lista
-    let esCliente = db.clientes.includes(m.sender) || db.clientes.includes(m.chat);
-    if (!esCliente) return false;
+    // 🔎 Limpiamos el número para que coincida sin importar el @s.whatsapp.net o @lid
+    let senderNum = m.sender.split('@')[0].split(':')[0];
+    let chatNum = m.chat.split('@')[0].split(':')[0];
+
+    let esCliente = db.clientes.some(cliente => {
+        let numGuardado = cliente.split('@')[0].split(':')[0];
+        return numGuardado === senderNum || numGuardado === chatNum;
+    });
+
+    if (!esCliente) return false; 
+
+    console.log(`🚨 [EMPRESA] ¡CLIENTE DETECTADO! El número ${senderNum} ha escrito.`);
+    console.log(`[EMPRESA] El bot va a responder a: ${m.text}`);
 
     const textoCliente = m.text.trim();
-    if (textoCliente.length < 2) return false;
-
-    console.log(`[EMPRESA] Mensaje de cliente: ${textoCliente}`);
-
     let memoria = leerMemoria();
     if (!memoria[m.chat]) memoria[m.chat] = [];
     const esPrimerMensaje = memoria[m.chat].length === 0;
     
-    let promptSistema = `Eres Aura, la asistente virtual de atención al cliente de una empresa. Tu tono es muy profesional, educado y persuasivo. Respondes en español neutro. Máximo 4 o 5 líneas por respuesta.`;
-
+    let promptSistema = `Eres Aura, la asistente virtual de atención al cliente. Tono profesional y persuasivo.`;
+    
     try {
         let historial = memoria[m.chat].slice(-8).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
         let promptUsuario = `Historial:\n${historial}\n\nCliente: "${textoCliente}"\nRespuesta de Aura:`;
@@ -141,13 +128,12 @@ handler.before = async function (m, { conn }) {
         if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
         guardarMemoria(memoria);
         
-        await new Promise(r => setTimeout(r, 1500));
+        await new Promise(r => setTimeout(r, 1000));
         await conn.sendMessage(m.chat, { text: respuesta }, { quoted: m });
-    } catch (e) { console.log('Error IA Empresa:', e); }
+        console.log(`✅ [EMPRESA] Respuesta enviada con éxito.`);
+    } catch (e) { console.log('❌ Error IA Empresa:', e); }
     return true;
 };
 
 handler.command = /^(activar|activar-empresa|desactivar|desactivar-empresa)$/i;
-handler.tags = ['empresa'];
-handler.help = ['activar numero', 'desactivar numero'];
 module.exports = handler;
