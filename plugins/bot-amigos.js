@@ -30,18 +30,15 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS DE ACTIVACIÓN (Simplificado: Número o Responder)
 let handler = async (m, { text, command, usedPrefix }) => {
     let dbAmigos = leerDBAmigos();
     let targetJid = null;
     let nombreMostrar = '';
 
-    if (m.quoted) {
-        // Opción 1: Responder a un mensaje
+    if (m.quoted && m.quoted.sender) {
         targetJid = m.quoted.sender;
         nombreMostrar = `@${targetJid.split('@')[0]}`;
     } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-        // Opción 2: Escribir el número desde tu chat privado
         let numero = text.replace(/\D/g, '');
         targetJid = numero + '@s.whatsapp.net';
         nombreMostrar = `+${numero}`;
@@ -72,28 +69,39 @@ let handler = async (m, { text, command, usedPrefix }) => {
     }
 };
 
-// 2. DETECTOR DE MENSAJES CON IA
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
 
     let dbAmigos = leerDBAmigos();
     
-    // Verifica si el ID exacto del mensaje está en la lista
-    const isActivated = dbAmigos.activados.includes(m.sender) || dbAmigos.activados.includes(m.chat);
-    const isDeactivated = dbAmigos.desactivados.includes(m.sender) || dbAmigos.desactivados.includes(m.chat);
+    let senderNum = m.sender.split('@')[0].split(':')[0];
+    let chatNum = m.chat.split('@')[0].split(':')[0];
+
+    const isActivated = dbAmigos.activados.some(jid => {
+        let num = jid.split('@')[0].split(':')[0];
+        return num === senderNum || num === chatNum;
+    });
+    
+    const isDeactivated = dbAmigos.desactivados.some(jid => {
+        let num = jid.split('@')[0].split(':')[0];
+        return num === senderNum || num === chatNum;
+    });
 
     if (!isActivated || isDeactivated) return false;
 
-    // Evitar choque con el bot de empresa
     let dbEmpresa = { clientes: [] };
     if (fs.existsSync(DB_EMPRESA)) {
         try { dbEmpresa = JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) {}
     }
-    let esClienteEmpresa = dbEmpresa.clientes.includes(m.sender) || dbEmpresa.clientes.includes(m.chat);
+    
+    let esClienteEmpresa = dbEmpresa.clientes.some(jid => {
+        let num = jid.split('@')[0].split(':')[0];
+        return num === senderNum || num === chatNum;
+    });
     if (esClienteEmpresa) return false; 
 
-    console.log(`[AMIGOS] Mensaje de amigo: ${m.text}`);
+    console.log(`🚨 [AMIGOS] ¡AMIGO DETECTADO! El número ${senderNum} ha escrito.`);
 
     try {
         let memoria = leerMemoria();
@@ -101,11 +109,10 @@ handler.before = async function (m, { conn }) {
         let esPrimerMensaje = memoria[m.chat].length === 0;
         let historial = memoria[m.chat].slice(-10).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
-        let promptSistema = `Eres Aura, una asistente virtual amigable, relajada y con mucha personalidad. Estás chateando con un amigo o familiar de tu dueño. No uses lenguaje corporativo. Sé natural, usa emojis, responde de forma corta y casual.`;
-        let promptUsuario = `Historial de la charla:\n${historial}\n\nLa persona dice: "${m.text}"\nTu respuesta casual:`;
+        let promptSistema = `Eres Aura, una asistente virtual amigable y relajada. Chateas con un amigo de tu dueño. Sé natural y casual.`;
+        let promptUsuario = `Historial:\n${historial}\n\nPersona: "${m.text}"\nTu respuesta casual:`;
 
         let respuesta = null;
-
         if (GROQ_API_KEY) {
             try {
                 const controller = new AbortController();
@@ -128,43 +135,21 @@ handler.before = async function (m, { conn }) {
             } catch (e) { console.log('Fallo Groq IA Amigos...'); }
         }
 
-        if (!respuesta) {
-            const apiUrls = [
-                `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(promptSistema + '\n' + promptUsuario)}`,
-                `https://api.betabotz.eu.org/api/search/openai?text=${encodeURIComponent(promptSistema + '\n' + promptUsuario)}`
-            ];
-            for (let url of apiUrls) {
-                try {
-                    const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 6000); 
-                    let res = await fetch(url, { signal: controller.signal });
-                    clearTimeout(timeoutId);
-                    if (res.ok) {
-                        let json = await res.json();
-                        let textoIA = json.data || json.result || json.message;
-                        if (textoIA && typeof textoIA === 'string' && textoIA.length > 2) { respuesta = textoIA; break; }
-                    }
-                } catch (e) {}
-            }
-        }
-
         if (!respuesta) respuesta = "¡Uy! Ahorita ando un poco desconectada. 🙏";
 
         respuesta += "\n\n_🤖 Aura - Asistente Virtual_";
-        if (esPrimerMensaje) respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. Me activó para responderte por aquí. 😊\n\n" + respuesta;
+        if (esPrimerMensaje) respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. 😊\n\n" + respuesta;
 
         memoria[m.chat].push({ rol: 'Persona', texto: m.text });
         memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
         if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
         guardarMemoria(memoria);
 
-        await new Promise(r => setTimeout(r, Math.floor(Math.random() * 1000) + 1500));
+        await new Promise(r => setTimeout(r, 1000));
         await m.reply(respuesta); 
     } catch (e) { console.log('Error bot-amigos:', e); }
     return true; 
 };
 
-// Acepta singular y plural
 handler.command = /^(activar-amigos?|desactivar-amigos?)$/i;
 module.exports = handler;
-      
