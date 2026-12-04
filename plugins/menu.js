@@ -7,67 +7,65 @@ let handler = async (m, { conn, usedPrefix }) => {
     const URL_IMAGEN = "https://i.postimg.cc/hP46PTZK/image-81b8ee6a.jpg"; 
 
     let menu = `
-*🤖 HOLA, SOY AURA 🤖*
-_Estas son las funciones que tengo activas:_
+*🤖 AURA - SISTEMA DE GESTIÓN 🤖*
+_Panel de control y automatización._
 
-*🖼️ CREADOR DE STICKERS*
-• ${usedPrefix}s (Responde a foto/video)
-• ${usedPrefix}s+a (Sticker de video CON AUDIO REAL)
+*🖼️ MULTIMEDIA Y HERRAMIENTAS*
+• ${usedPrefix}s / ${usedPrefix}s+a (Crear stickers con o sin audio)
 • ${usedPrefix}toimg (Sticker a imagen)
 • ${usedPrefix}tomp4 (Sticker a video)
-• ${usedPrefix}recortar (Recorta a 1:1)
+• ${usedPrefix}recortar (Ajuste cuadrado 1:1)
 
-*💼 ATENCIÓN AL CLIENTE (EMPRESA)*
-• ${usedPrefix}activar @usuario o 584121234567
-• ${usedPrefix}desactivar @usuario o 584121234567
-_(Escribe @, selecciona el contacto de la lista, o pon el número. La IA venderá por ti)_
+*💼 ATENCIÓN AL CLIENTE (IA GROQ)*
+• ${usedPrefix}activar [número o @]
+• ${usedPrefix}desactivar [número o @]
+_👉 Cómo activar:_
+_1. En tu chat privado: Usa el número (Ej: .activar 58412...)._
+_2. En grupos: Usa @ y selecciona al cliente._
+_3. Para clientes sin número visible: Responde a su mensaje con el comando._
 
-*💬 MODO AMIGOS (IA CASUAL)*
-• ${usedPrefix}activar-amigo @usuario o 584121234567
-• ${usedPrefix}desactivar-amigo @usuario o 584121234567
-_(Escribe @, selecciona el contacto de la lista, o pon el número. El bot chateará casual)_
+*🧠 MÓDULO DE CONVERSACIÓN (IA GROQ)*
+• ${usedPrefix}activar-amigo [número o @]
+• ${usedPrefix}desactivar-amigo [número o @]
+_👉 Activa la IA para chatear de forma natural, rápida y fluida. Usa el número, @ o responde a un mensaje._
 
 *🛒 CATÁLOGO Y TIENDA ONLINE*
-• ${usedPrefix}catalogo (Ver todo)
-• ${usedPrefix}precio [producto] (Ej: zapatos)
-• ${usedPrefix}tienda [url] (Configurar tienda web)
-• ${usedPrefix}tienda test (Probar conexión)
+• ${usedPrefix}catalogo (Ver todos los productos)
+• ${usedPrefix}precio [producto] (Consultar precio)
+• ${usedPrefix}tienda [url] (Vincular tienda web)
 • ${usedPrefix}agregar / ${usedPrefix}eliminar
 
-*🎮 CLAN DE FREE FIRE*
-• ${usedPrefix}menu-clan (Ver todos los comandos del clan)
-• ${usedPrefix}registrar TU_ID (Registrarse en el clan)
-• ${usedPrefix}agendar DÍA HORA | CUPOS
-• ${usedPrefix}anotarme (Para jugar la sala)
-• ${usedPrefix}ranking (Top de la semana)
-• ${usedPrefix}stats (Estadísticas del clan)
-• ${usedPrefix}miperfil / ${usedPrefix}mislogros
+*🎮 SISTEMA DE CLANES (FREE FIRE)*
+• ${usedPrefix}menu-clan (Ver sub-comandos)
+• ${usedPrefix}registrar [ID] (Crear perfil)
+• ${usedPrefix}agendar [Día Hora] | [Cupos]
+• ${usedPrefix}anotarme (Entrar a la sala)
+• ${usedPrefix}ranking (Top semanal)
+• ${usedPrefix}stats / ${usedPrefix}miperfil
 
-*🛡️ MODERACIÓN DE GRUPOS*
-• ${usedPrefix}guardian on / off
+*🛡️ MODERACIÓN Y SEGURIDAD*
+• ${usedPrefix}guardian on / off (Anti-spam)
 • ${usedPrefix}ban @usuario
-• ${usedPrefix}activar-admin @usuario o número
-• ${usedPrefix}desactivar-admin @usuario o número
+• ${usedPrefix}activar-admin / ${usedPrefix}desactivar-admin
 
-*⚙️ AJUSTES DEL DUEÑO*
-_(La primera vez escribe .grupos on)_
-• ${usedPrefix}grupos on/off
-• ${usedPrefix}privado on/off
+*⚙️ AJUSTES DEL SISTEMA*
+• ${usedPrefix}grupos on/off (Permitir en grupos)
+• ${usedPrefix}privado on/off (Permitir en privado)
 • ${usedPrefix}listagrupos
 
-*👑 COMUNIDAD Y CREADOR*
-• Nombre: *MC AURA* 🎤🔥
-• Canal de Avisos: ${LINK_CANAL}
-• Grupo Oficial: ${LINK_GRUPO}
+*👑 CREADOR Y COMUNIDAD*
+• Desarrollador: *MC AURA* 🎤🔥
+• Canal Oficial: ${LINK_CANAL}
+• Grupo Soporte: ${LINK_GRUPO}
 • Código Fuente: ${LINK_GITHUB}
 
-*Recuerda que puedes usar:* \`.\`, \`#\`, \`/\` o \`!\`
+_Prefijos permitidos: . # / !_
 `;
 
     try {
         await conn.sendMessage(m.chat, { image: { url: URL_IMAGEN }, caption: menu.trim() }, { quoted: m });
     } catch (e) {
-        console.log("⚠️ Error al cargar la imagen, enviando solo texto:", e.message);
+        console.log("⚠️ Error al cargar la imagen, enviando texto:", e.message);
         await m.reply(menu.trim());
     }
 };
