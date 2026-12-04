@@ -5,12 +5,17 @@ const os = require('os');
 const { Sticker, StickerTypes } = require('wa-sticker-formatter');
 const sharp = require('sharp');
 const ffmpeg = require('fluent-ffmpeg');
-const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { sendSoundSticker } = require('../utils/soundSticker');
 
-ffmpeg.setFfmpegPath(ffmpegPath);
+// Intentar usar ffmpeg-static, si falla, usar el del sistema (Railway)
+try {
+    const ffmpegPath = require('ffmpeg-static');
+    if (ffmpegPath && fs.existsSync(ffmpegPath)) ffmpeg.setFfmpegPath(ffmpegPath);
+} catch (e) {
+    console.log('⚠️ Usando FFmpeg del sistema');
+}
 
 let handler = async (m, { conn, text, command, usedPrefix }) => {
     const isImage = m.message?.imageMessage || m.quoted?.mtype === 'imageMessage';
@@ -51,17 +56,17 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
             let buffer = await getBuffer();
             fs.writeFileSync(tmpIn, buffer);
 
-            // 1. Extraer WebP animado (máximo 5 segundos)
+            // 1. Extraer WebP animado (máximo 5 segundos y recortado al centro)
             await new Promise((resolve, reject) => {
                 ffmpeg(tmpIn)
                     .setStartTime(0)
                     .setDuration(5)
                     .size('512x512')
-                    .videoFilters('crop=min(iw\\,ih):min(iw\\,ih)')
+                    .videoFilters('scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black') // Filtro más seguro
                     .videoCodec('libwebp')
-                    .outputOptions(['-lossless 0', '-qscale 50', '-loop 0', '-an', '-fps_mode passthrough'])
+                    .outputOptions(['-lossless 0', '-qscale 50', '-loop 0', '-an', '-vsync 0'])
                     .on('end', resolve)
-                    .on('error', reject)
+                    .on('error', (err) => { console.error('Error FFmpeg WebP:', err); reject(err); })
                     .save(tmpWebp);
             });
 
@@ -74,12 +79,15 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
                     .audioCodec('libopus')
                     .outputOptions(['-b:a 48k', '-ac 1', '-ar 48000'])
                     .on('end', resolve)
-                    .on('error', reject)
+                    .on('error', (err) => { console.error('Error FFmpeg Ogg:', err); reject(err); })
                     .save(tmpOgg);
             });
 
             const webpBuffer = fs.readFileSync(tmpWebp);
             const oggBuffer = fs.readFileSync(tmpOgg);
+
+            // Validar que los archivos no estén vacíos
+            if (webpBuffer.length < 100) throw new Error('El sticker salió vacío');
 
             // 3. Enviar usando la función nativa de audio-sticker
             await sendSoundSticker(conn, m.chat, {
