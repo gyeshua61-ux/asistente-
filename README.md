@@ -1,110 +1,95 @@
-# 🤖 Aura Bot - Asistente Virtual, IA y Gestor de Clanes
+<p align="center">
+  <img src="https://i.postimg.cc/hP46PTZK/image-81b8ee6a.jpg" alt="Aura Bot Banner" width="100%" style="border-radius: 10px;">
+</p>
 
-Aura Bot es un bot avanzado para WhatsApp construido con **Baileys (v7)**. Está diseñado para ser un asistente virtual completo (Atención al cliente, Modo Amigos y Catálogo Web con IA) y, al mismo tiempo, un potente gestor de comunidades y clanes de juegos (Free Fire / Garena), además de un creador de stickers multimedia.
+# 🤖 Aura Bot - Sistema de Gestión y Automatización
+
+Aura Bot es un sistema avanzado para WhatsApp construido con **Baileys (v7)**. Integra Inteligencia Artificial de última generación (**Groq / Llama 3.1**) para atención al cliente y conversación natural, junto con herramientas de gestión de comunidades, clanes de Free Fire y creación de multimedia.
 
 ---
 
 ## ✨ Características Principales
 
-*   🧠 **Inteligencia Artificial (Groq / Llama 3.1):** Respuestas ultrarrápidas, humanas y contextuales para clientes y amigos.
-*   💼 **Modo Empresa:** Respuestas profesionales con IA y búsqueda en tiempo real en tiendas web (Shopify/Allbirds).
-*   💬 **Modo Amigos:** Chat casual, relajado, con memoria independiente. Soporta activación por número, mención o respondiendo a un mensaje (compatible con nuevos usuarios de WhatsApp).
-*   🛒 **Catálogo y Tienda:** Gestión de productos locales, precios y enlaces. Si no se encuentra un producto, el bot busca en la URL de la tienda configurada.
-*   🎮 **Sistema de Clanes (Free Fire):** Registro de IDs, sistema de puntos por actividad, rachas, rangos, logros, y encuestas automatizadas para armar salas de juego.
-*   🖼️ **Creador de Stickers:** Convierte imágenes, videos y crea stickers con audio (requiere FFmpeg).
-*   🛡️ **Moderación:** Modo guardián (anti-spam), sistema de advertencias, baneos y ranking de actividad.
-*   ⚙️ **Panel de Control:** Comandos exclusivos para el dueño (grupos permitidos, privacidad, límites).
+*   🧠 **IA Ultrarrápida (Groq):** Respuestas contextuales y humanas en milisegundos.
+*   💼 **Atención al Cliente (Empresa):** Asistente de ventas con IA y búsqueda en tiempo real en tiendas web (Shopify).
+*   💬 **Módulo Conversacional:** Chat natural y con memoria para amigos o contactos personales.
+*   🛒 **Catálogo y Tienda:** Gestión local de productos, precios y vinculación web.
+*   🎮 **Gestor de Clanes (Free Fire):** Registro de IDs, puntos por actividad, rangos, logros y salas automatizadas.
+*   🖼️ **Multimedia:** Creación de stickers (con/sin audio) y conversión de formatos.
+*   🛡️ **Moderación:** Sistema anti-spam, advertencias y gestión de grupos.
 
 ---
 
-## 🚀 Guía de Instalación y Despliegue en Railway
+## 🚀 Despliegue en Railway (24/7)
 
-Sigue estos pasos para tener tu propio bot funcionando 24/7 en la nube.
-
-### 1. Requisitos Previos
-*   Una cuenta en [GitHub](https://github.com/).
-*   Una cuenta en [Railway](https://railway.app/).
-*   Un número de WhatsApp dedicado para el bot.
-*   *(Opcional)* Una API Key gratuita de [Groq](https://console.groq.com/) para la IA.
-
-### 2. Despliegue en Railway
-1.  **Crea un proyecto:** Entra a Railway y haz clic en **"New Project"**.
-2.  **Conecta GitHub:** Selecciona **"Deploy from GitHub repo"** y elige tu repositorio del bot.
-3.  **Configura las Variables de Entorno:**
-    Ve a la pestaña **Variables** y agrega las siguientes:
-    *   `PHONE_NUMBER`: El número del bot con código de país, sin `+` (Ej: `584121234567`).
-    *   `GROQ_API_KEY`: Tu clave de API de Groq (Empieza con `gsk_...`) para habilitar la IA avanzada.
-    *   `NIXPACKS_APT_PKGS`: `ffmpeg` *(Súper importante para que funcionen los stickers con audio)*.
-    *   `RAILPACK_APT_PKGS`: `ffmpeg` *(Por si Railway usa el nuevo sistema de paquetes)*.
-4.  **Configura el Comando de Inicio:**
-    *   Ve a la pestaña **Settings** (Configuración).
-    *   En **Custom Start Command**, escribe: `npm start` o `node index.js`.
-5.  **Crea el Volumen de Sesión (¡Súper Importante!):**
-    *   Ve a la sección **Volumes**.
-    *   Crea un volumen y asegúrate de que la ruta (Mount Path) sea exactamente: `/app/auth_info`.
-    *   *Nota: Esto guardará la sesión y la base de datos para que el bot no pierda los registros cada vez que se reinicie.*
-6.  **Vincula tu WhatsApp:**
-    *   Ve a la pestaña **Deploy** y busca los **Logs** (Registros).
-    *   Espera a que aparezca un texto que diga `🔑 CÓDIGO GENERADO: XXXXXXXX`.
-    *   Ve a tu WhatsApp > **Dispositivos vinculados** > **Vincular con número de teléfono** e ingresa el código.
+1.  **Crea un proyecto:** En [Railway](https://railway.app/), selecciona **"Deploy from GitHub repo"** y elige tu repositorio.
+2.  **Variables de Entorno:** En la pestaña *Variables*, agrega:
+    *   `PHONE_NUMBER`: Número del bot sin el `+` (Ej: `584121234567`).
+    *   `GROQ_API_KEY`: Tu clave de API de Groq (Empieza con `gsk_...`).
+    *   `NIXPACKS_APT_PKGS`: `ffmpeg` *(Obligatorio para stickers con audio)*.
+    *   `RAILPACK_APT_PKGS`: `ffmpeg`.
+3.  **Comando de Inicio:** En *Settings* > *Custom Start Command*, escribe: `npm start`.
+4.  **Volumen de Sesión (CRÍTICO):**
+    *   Ve a **Volumes** y crea uno nuevo.
+    *   **Mount Path:** `/app/auth_info` *(Esto evita que el bot cierre sesión al reiniciarse)*.
+5.  **Vinculación:**
+    *   Ve a los **Logs** de Deploy. Espera el texto `🔑 CÓDIGO GENERADO`.
+    *   En WhatsApp: **Dispositivos vinculados > Vincular con número de teléfono**.
 
 ---
 
-## ⚙️ ¿Cómo usar el Bot?
+## ⚙️ Guía de Comandos
 
-El prefijo por defecto es el punto (`.`), pero también puedes usar `#`, `/` o `!`.
+*Prefijos permitidos: `.`, `#`, `/`, `!`*
 
-### 🖼️ Comandos de Stickers
-*   `.s` - Convierte una foto o video (respondiendo) a sticker.
-*   `.s+a` - Convierte un video a sticker **CON AUDIO** (Máx 5 seg).
-*   `.toimg` - Convierte un sticker a imagen.
-*   `.tomp4` - Convierte un sticker animado a video.
-*   `.recortar` - Recorta un video a formato cuadrado 1:1.
+### 💼 IA: Empresa y Conversación (Groq)
+**¿Cómo activar?** Tienes 3 métodos:
+1. **Chat Privado:** Escribe el comando seguido del número (Ej: `.activar 58412...`).
+2. **Menciones:** Escribe `@` y **selecciona el contacto de la lista** (no lo escribas a mano).
+3. **Sin número visible:** Responde a un mensaje de esa persona con el comando.
 
-### 🛒 Catálogo y Tienda Online
-*   `.catalogo` - Muestra el catálogo local agrupado por categorías.
-*   `.precio [producto]` - Busca un producto local o en la tienda web (Ej: `.precio zapatos`).
-*   `.tienda [url]` - Configura la URL de la tienda (Ej: Shopify `/products.json`).
-*   `.tienda test` - Prueba la conexión con la tienda web.
+*   `.activar [número / @]` - Activa el modo ventas (Atención al cliente).
+*   `.desactivar [número / @]` - Desactiva el modo ventas.
+*   `.activar-amigo [número / @]` - Activa la IA conversacional casual.
+*   `.desactivar-amigo [número / @]` - Desactiva la IA casual.
 
-### 💼 Modo Empresa y Amigos (IA)
-*   `.activar [número]` - Activa el modo empresa para un cliente (Búsqueda web + IA de ventas).
-*   `.desactivar [número]` - Desactiva el modo empresa.
-*   `.activar-amigo` - Responde al mensaje de un amigo para activarle el modo casual con IA.
-*   `.desactivar-amigo [número]` - Desactiva el modo amigos.
+### 🖼️ Herramientas Multimedia
+*   `.s` / `.s+a` - Crea sticker (normal o con audio) respondiendo a foto/video.
+*   `.toimg` / `.tomp4` - Convierte sticker a imagen o video.
+*   `.recortar` - Ajusta un video a formato cuadrado 1:1.
 
-### 🎮 Sistema de Clanes (Escribe `.menu-clan` para ver el submenú)
-**Para Miembros:**
-*   `.registrar [ID_Garena]` - Registra tu ID en el clan.
-*   `.miperfil` / `.perfil @usuario` - Ver estadísticas, rango y logros.
-*   `.ranking` / `.premios` - Ver el Top 10 y podio de la semana.
-*   `.anotarme [ID]` - Anotarse en la sala agendada actual.
-*   `.salir` - Salir de la sala.
+### 🛒 Catálogo y Tienda
+*   `.catalogo` - Muestra los productos disponibles.
+*   `.precio [producto]` - Busca precio local o en la tienda web.
+*   `.tienda [url]` / `.tienda test` - Configura y prueba la tienda web.
+*   `.agregar` / `.eliminar` - Gestiona productos del catálogo.
 
-**Para Administradores:**
-*   `.activar-clan` - Habilita los avisos automáticos (Lunes meta, Jueves y Sábado guerra).
-*   `.agendar [día] [hora] | [cupos]` - Agenda una sala (Ej: `.agendar sábado 8pm | 8`).
-*   `.sala id [ID] | [clave]` - Cargar datos de la sala de Garena.
-*   `.sala forzar` - Enviar el aviso de la sala ya mismo.
-*   `.setmeta [número]` - Cambiar la meta de medallas de los lunes.
-*   `.limpiar-inactivos` - Borra a los miembros sin actividad en 30 días.
+### 🎮 Gestión de Clanes (Free Fire)
+**Miembros:**
+*   `.registrar [ID]` - Crea tu perfil.
+*   `.anotarme` / `.salir` - Entra o sal de la sala actual.
+*   `.ranking` / `.miperfil` - Mira estadísticas y trofeos.
 
-### 👑 Comandos de Dueño (Panel de Control)
-*   `.grupos on/off` - Permite o niega que el bot funcione en grupos.
-*   `.privado on/off` - Permite o niega que el bot funcione en privados.
-*   `.listagrupos` - Muestra la lista de grupos donde está el bot.
-*   `.permitir [ID]` / `.quitar [ID]` - Lista blanca de grupos.
+**Administradores:**
+*   `.agendar [día] [hora] | [cupos]` - Crea una sala (Ej: `.agendar sábado 8pm | 8`).
+*   `.sala id` / `.sala forzar` - Carga datos de Garena o fuerza el aviso.
+*   `.limpiar-inactivos` - Purga usuarios sin actividad en 30 días.
+
+### 👑 Comandos de Dueño y Moderación
+*   `.grupos on/off` / `.privado on/off` - Controla dónde opera el bot.
+*   `.guardian on/off` - Activa el anti-spam y filtro de palabras.
+*   `.ban @usuario` - Expulsa a un usuario problemático.
+*   `.menu` - Despliega este menú en WhatsApp.
 
 ---
 
-## 👑 Desarrollador / Comunidad
+## 👑 Creador y Comunidad
 
-Creado y mantenido por **MC AURA** (El Flow del Bot). 🎤🔥
+Desarrollado y mantenido por **MC AURA** 🎤🔥
 
 *   📢 **Canal Oficial:** [Soporte Técnico - Aura Bot](https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U)
 *   👥 **Grupo Oficial:** [Únete a la Comunidad](https://chat.whatsapp.com/HKSYrNRs01YEXLDlgkjPTe)
 *   📸 **Instagram:** [@yeshua_229](https://instagram.com/yeshua_229)
-*   💻 **GitHub:** [Proyecto Aura](https://github.com/gyeshua61-ux/asistente-)
+*   💻 **Repositorio:** [Proyecto Aura en GitHub](https://github.com/gyeshua61-ux/asistente-)
 
----
-*Este proyecto es de código abierto y fue desarrollado para facilitar la gestión de comunidades y la automatización de respuestas. Peace & Love. ✌️*
+*Este proyecto es de código abierto. Peace & Love. ✌️*
