@@ -1,19 +1,19 @@
-# 🤖 Aura Bot - Asistente Virtual y Gestor de Clanes
+# 🤖 Aura Bot - Asistente Virtual, IA y Gestor de Clanes
 
-Aura Bot es un bot avanzado para WhatsApp construido con **Baileys**. Está diseñado para ser un asistente virtual completo (Atención al cliente y Modo Amigos con IA) y, al mismo tiempo, un potente gestor de grupos, clanes de juegos (como Free Fire / Garena) y un creador de stickers multimedia.
+Aura Bot es un bot avanzado para WhatsApp construido con **Baileys (v7)**. Está diseñado para ser un asistente virtual completo (Atención al cliente, Modo Amigos y Catálogo Web con IA) y, al mismo tiempo, un potente gestor de comunidades y clanes de juegos (Free Fire / Garena), además de un creador de stickers multimedia.
 
 ---
 
 ## ✨ Características Principales
 
-*   💼 **Modo Empresa:** Respuestas profesionales con inteligencia artificial para clientes.
-*   💬 **Modo Amigos:** Chat casual con IA, memoria independiente y respuestas humanizadas.
-*   🛒 **Catálogo:** Gestión de productos, precios y enlaces de compra.
-*   🛡️ **Moderación:** Modo guardián (anti-spam), sistema de advertencias, baneos y ranking.
-*   🎮 **Sistema de Clanes (Garena):** Registro de IDs, creación de encuestas para armar salas, avisos automáticos de batallas y expulsión de inactivos.
-*   🖼️ **Creador de Stickers:** Convierte imágenes, videos y audios en stickers de forma rápida y sencilla.
-*   ⚙️ **Panel de Control:** Comandos exclusivos para el dueño del bot para activar/desactivar funciones y limitar su uso.
-*   🎲 **Herramientas:** Comandos de clima en tiempo real, memes aleatorios e imágenes de anime.
+*   🧠 **Inteligencia Artificial (Groq / Llama 3.1):** Respuestas ultrarrápidas, humanas y contextuales para clientes y amigos.
+*   💼 **Modo Empresa:** Respuestas profesionales con IA y búsqueda en tiempo real en tiendas web (Shopify/Allbirds).
+*   💬 **Modo Amigos:** Chat casual, relajado, con memoria independiente. Soporta activación por número, mención o respondiendo a un mensaje (compatible con nuevos usuarios de WhatsApp).
+*   🛒 **Catálogo y Tienda:** Gestión de productos locales, precios y enlaces. Si no se encuentra un producto, el bot busca en la URL de la tienda configurada.
+*   🎮 **Sistema de Clanes (Free Fire):** Registro de IDs, sistema de puntos por actividad, rachas, rangos, logros, y encuestas automatizadas para armar salas de juego.
+*   🖼️ **Creador de Stickers:** Convierte imágenes, videos y crea stickers con audio (requiere FFmpeg).
+*   🛡️ **Moderación:** Modo guardián (anti-spam), sistema de advertencias, baneos y ranking de actividad.
+*   ⚙️ **Panel de Control:** Comandos exclusivos para el dueño (grupos permitidos, privacidad, límites).
 
 ---
 
@@ -25,21 +25,24 @@ Sigue estos pasos para tener tu propio bot funcionando 24/7 en la nube.
 *   Una cuenta en [GitHub](https://github.com/).
 *   Una cuenta en [Railway](https://railway.app/).
 *   Un número de WhatsApp dedicado para el bot.
+*   *(Opcional)* Una API Key gratuita de [Groq](https://console.groq.com/) para la IA.
 
 ### 2. Despliegue en Railway
 1.  **Crea un proyecto:** Entra a Railway y haz clic en **"New Project"**.
 2.  **Conecta GitHub:** Selecciona **"Deploy from GitHub repo"** y elige tu repositorio del bot.
-3.  **Configura la Variable de Entorno:**
-    *   Ve a la pestaña **Variables**.
-    *   Agrega una nueva variable llamada `PHONE_NUMBER`.
-    *   En el valor, pon el número del bot con código de país, sin el símbolo `+` y todo junto (Ejemplo: `584121234567`).
+3.  **Configura las Variables de Entorno:**
+    Ve a la pestaña **Variables** y agrega las siguientes:
+    *   `PHONE_NUMBER`: El número del bot con código de país, sin `+` (Ej: `584121234567`).
+    *   `GROQ_API_KEY`: Tu clave de API de Groq (Empieza con `gsk_...`) para habilitar la IA avanzada.
+    *   `NIXPACKS_APT_PKGS`: `ffmpeg` *(Súper importante para que funcionen los stickers con audio)*.
+    *   `RAILPACK_APT_PKGS`: `ffmpeg` *(Por si Railway usa el nuevo sistema de paquetes)*.
 4.  **Configura el Comando de Inicio:**
     *   Ve a la pestaña **Settings** (Configuración).
     *   En **Custom Start Command**, escribe: `npm start` o `node index.js`.
 5.  **Crea el Volumen de Sesión (¡Súper Importante!):**
     *   Ve a la sección **Volumes**.
     *   Crea un volumen y asegúrate de que la ruta (Mount Path) sea exactamente: `/app/auth_info`.
-    *   *Nota: Esto guardará la sesión para que el bot no pida el código de 8 dígitos cada vez que se reinicie.*
+    *   *Nota: Esto guardará la sesión y la base de datos para que el bot no pierda los registros cada vez que se reinicie.*
 6.  **Vincula tu WhatsApp:**
     *   Ve a la pestaña **Deploy** y busca los **Logs** (Registros).
     *   Espera a que aparezca un texto que diga `🔑 CÓDIGO GENERADO: XXXXXXXX`.
@@ -49,49 +52,48 @@ Sigue estos pasos para tener tu propio bot funcionando 24/7 en la nube.
 
 ## ⚙️ ¿Cómo usar el Bot?
 
-Una vez conectado, puedes usar los siguientes comandos. El prefijo por defecto es el punto (`.`), pero también puedes usar `#`, `/` o `!`.
+El prefijo por defecto es el punto (`.`), pero también puedes usar `#`, `/` o `!`.
 
-### Comandos Principales
-*   `.menu` - Muestra el menú principal del bot.
-*   `.menu-clan` - Muestra el menú exclusivo de juegos y clanes.
-
-### 🖼️ Comandos de Stickers (Responde a una foto/video)
-*   `.s` - Convierte una foto o video en sticker.
-*   `.s "hola"` - Sticker con el texto "hola" abajo.
-*   `.s+a` - Sticker de video con sonido (audio).
+### 🖼️ Comandos de Stickers
+*   `.s` - Convierte una foto o video (respondiendo) a sticker.
+*   `.s+a` - Convierte un video a sticker **CON AUDIO** (Máx 5 seg).
 *   `.toimg` - Convierte un sticker a imagen.
 *   `.tomp4` - Convierte un sticker animado a video.
-*   `.recortar` - Recorta las dimensiones de una imagen a 1:1.
-*   `.s-name "paquete" "autor"` - Cambia el nombre y el autor de un sticker.
+*   `.recortar` - Recorta un video a formato cuadrado 1:1.
 
-### 🛡️ Moderación de Grupos y Clanes
-*   `.guardian on/off` - Activa el filtro anti-spam en el grupo.
-*   `.ranking` - Muestra el ranking de actividad del grupo.
-*   `.ban @usuario` - Expulsa a un usuario (solo administradores).
-*   `.activar-admin [número]` - Autoriza a un usuario para usar comandos.
-*   `.setperfil [Nombre] | [ID] | [Rango]` - Guarda tu perfil de jugador.
-*   `.unirse [ID]` - Se anota en la sala actual y guarda tu ID de Garena.
-*   `.abrir-sala` - Inicia una encuesta para armar partida (Solo Admins).
-*   `.sala [ID] | [Clave]` - Comparte los datos de la sala en el grupo (Solo Admins).
+### 🛒 Catálogo y Tienda Online
+*   `.catalogo` - Muestra el catálogo local agrupado por categorías.
+*   `.precio [producto]` - Busca un producto local o en la tienda web (Ej: `.precio zapatos`).
+*   `.tienda [url]` - Configura la URL de la tienda (Ej: Shopify `/products.json`).
+*   `.tienda test` - Prueba la conexión con la tienda web.
 
-### 💼 Comandos de IA y Empresa
-*   `.activar [número]` - Activa el modo empresa para un cliente.
+### 💼 Modo Empresa y Amigos (IA)
+*   `.activar [número]` - Activa el modo empresa para un cliente (Búsqueda web + IA de ventas).
 *   `.desactivar [número]` - Desactiva el modo empresa.
-*   `.activar-amigo [número]` - Permite que el bot chatee con un amigo (Modo casual).
+*   `.activar-amigo` - Responde al mensaje de un amigo para activarle el modo casual con IA.
 *   `.desactivar-amigo [número]` - Desactiva el modo amigos.
+
+### 🎮 Sistema de Clanes (Escribe `.menu-clan` para ver el submenú)
+**Para Miembros:**
+*   `.registrar [ID_Garena]` - Registra tu ID en el clan.
+*   `.miperfil` / `.perfil @usuario` - Ver estadísticas, rango y logros.
+*   `.ranking` / `.premios` - Ver el Top 10 y podio de la semana.
+*   `.anotarme [ID]` - Anotarse en la sala agendada actual.
+*   `.salir` - Salir de la sala.
+
+**Para Administradores:**
+*   `.activar-clan` - Habilita los avisos automáticos (Lunes meta, Jueves y Sábado guerra).
+*   `.agendar [día] [hora] | [cupos]` - Agenda una sala (Ej: `.agendar sábado 8pm | 8`).
+*   `.sala id [ID] | [clave]` - Cargar datos de la sala de Garena.
+*   `.sala forzar` - Enviar el aviso de la sala ya mismo.
+*   `.setmeta [número]` - Cambiar la meta de medallas de los lunes.
+*   `.limpiar-inactivos` - Borra a los miembros sin actividad en 30 días.
 
 ### 👑 Comandos de Dueño (Panel de Control)
 *   `.grupos on/off` - Permite o niega que el bot funcione en grupos.
-*   `.privado on/off` - Permite o niega que el bot funcione en chats privados.
-*   `.limite on/off` - Activa o quita el límite de comandos para evitar spam.
-*   `.listagrupos` - Muestra la lista de grupos donde está el bot con sus IDs.
-*   `.permitir [ID]` - Hace que el bot solo funcione en los grupos que permitas.
-*   `.quitar [ID]` - Quita un grupo de la lista de permitidos.
-
-### Comandos de Diversión
-*   `.clima [ciudad]` - Muestra el clima actual de una ciudad.
-*   `.meme` - Envía un meme aleatorio.
-*   `.waifu` - Envía una imagen aleatoria de anime.
+*   `.privado on/off` - Permite o niega que el bot funcione en privados.
+*   `.listagrupos` - Muestra la lista de grupos donde está el bot.
+*   `.permitir [ID]` / `.quitar [ID]` - Lista blanca de grupos.
 
 ---
 
