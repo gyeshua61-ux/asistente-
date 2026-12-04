@@ -30,7 +30,7 @@ function guardarMemoria(memoria) {
     try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
 }
 
-// 1. COMANDOS DE ACTIVACIÓN
+// 1. COMANDOS DE ACTIVACIÓN (Número, Menciones y Respuestas)
 let handler = async (m, { text, command, usedPrefix }) => {
     let dbAmigos = leerDBAmigos();
     let targetJid = null;
@@ -42,18 +42,14 @@ let handler = async (m, { text, command, usedPrefix }) => {
     } else if (m.mentionedJid && m.mentionedJid.length > 0) {
         targetJid = m.mentionedJid[0];
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    // 🔥 AQUÍ ESTÁ EL TRUCO: La regex ahora ignora [ ] y - y + y espacios
     } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
         let numero = text.replace(/\D/g, '');
         targetJid = numero + '@s.whatsapp.net';
         nombreMostrar = `+${numero}`;
-    } else if (text && text.startsWith('@')) {
-        targetJid = text.trim(); 
-        nombreMostrar = targetJid;
     }
 
     if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n1. Responde a un mensaje suyo.\n2. Menciónalo con *@usuario*.\n3. Escribe su *número* (Ej: 584121234567).\n4. Escribe su *@nombredeusuario*.`);
+        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n1. Menciónalo con su *@usuario*.\n2. Responde a un mensaje suyo.\n3. Escribe su *número* de teléfono.`);
     }
 
     let memoria = leerMemoria();
@@ -62,7 +58,6 @@ let handler = async (m, { text, command, usedPrefix }) => {
         if (!dbAmigos.activados.includes(targetJid)) dbAmigos.activados.push(targetJid);
         dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== targetJid);
         guardarDBAmigos(dbAmigos);
-        
         if (memoria[targetJid]) {
             delete memoria[targetJid]; 
             guardarMemoria(memoria);
@@ -98,7 +93,6 @@ handler.before = async function (m, { conn }) {
     try {
         let memoria = leerMemoria();
         if (!memoria[m.chat]) memoria[m.chat] = [];
-        
         let esPrimerMensaje = memoria[m.chat].length === 0;
         let historial = memoria[m.chat].slice(-10).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
@@ -113,28 +107,18 @@ handler.before = async function (m, { conn }) {
                 const timeoutId = setTimeout(() => controller.abort(), 10000); 
                 let res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
                     method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${GROQ_API_KEY}`,
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Authorization': `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         model: 'llama-3.1-8b-instant',
-                        messages: [
-                            { role: 'system', content: promptSistema },
-                            { role: 'user', content: promptUsuario }
-                        ],
-                        max_tokens: 250,
-                        temperature: 0.8
+                        messages: [{ role: 'system', content: promptSistema }, { role: 'user', content: promptUsuario }],
+                        max_tokens: 250, temperature: 0.8
                     }),
                     signal: controller.signal
                 });
                 clearTimeout(timeoutId);
-                
                 if (res.ok) {
                     let json = await res.json();
-                    if (json.choices && json.choices[0] && json.choices[0].message) {
-                        respuesta = json.choices[0].message.content.trim();
-                    }
+                    if (json.choices?.[0]?.message) respuesta = json.choices[0].message.content.trim();
                 }
             } catch (e) { console.log('Fallo Groq IA, usando respaldo...'); }
         }
@@ -153,9 +137,7 @@ handler.before = async function (m, { conn }) {
                     if (res.ok) {
                         let json = await res.json();
                         let textoIA = json.data || json.result || json.message;
-                        if (textoIA && typeof textoIA === 'string' && textoIA.length > 2) {
-                            respuesta = textoIA; break; 
-                        }
+                        if (textoIA && typeof textoIA === 'string' && textoIA.length > 2) { respuesta = textoIA; break; }
                     }
                 } catch (e) {}
             }
@@ -171,10 +153,7 @@ handler.before = async function (m, { conn }) {
         }
 
         respuesta += "\n\n_🤖 Aura - Asistente Virtual_";
-
-        if (esPrimerMensaje) {
-            respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. Me activó para responderte por aquí. 😊\n\n" + respuesta;
-        }
+        if (esPrimerMensaje) respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. Me activó para responderte por aquí. 😊\n\n" + respuesta;
 
         memoria[m.chat].push({ rol: 'Persona', texto: m.text });
         memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
@@ -184,7 +163,6 @@ handler.before = async function (m, { conn }) {
         await new Promise(r => setTimeout(r, Math.floor(Math.random() * 1000) + 1500));
         await m.reply(respuesta); 
     } catch (e) { console.log('Error bot-amigos:', e); }
-
     return true; 
 };
 
