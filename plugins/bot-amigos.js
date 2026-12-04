@@ -6,8 +6,6 @@ try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
 const DB_AMIGOS = './db_amigos.json';
 const DB_EMPRESA = './db_empresa.json'; 
 const MEMORIA_AMIGOS = './memoria_amigos.json';
-
-// 🔑 Leemos la clave de los entornos de Railway o del sistema
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 
 function leerDBAmigos() {
@@ -44,7 +42,8 @@ let handler = async (m, { text, command, usedPrefix }) => {
     } else if (m.mentionedJid && m.mentionedJid.length > 0) {
         targetJid = m.mentionedJid[0];
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-]/g, ''))) {
+    // 🔥 AQUÍ ESTÁ EL TRUCO: La regex ahora ignora [ ] y - y + y espacios
+    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
         let numero = text.replace(/\D/g, '');
         targetJid = numero + '@s.whatsapp.net';
         nombreMostrar = `+${numero}`;
@@ -54,7 +53,7 @@ let handler = async (m, { text, command, usedPrefix }) => {
     }
 
     if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n1. Responde a un mensaje suyo.\n2. Menciónalo con *@usuario*.\n3. Escribe su *número*.\n4. Escribe su *@nombredeusuario*.`);
+        return m.reply(`⚠️ *¿A quién quieres ${command === 'activar-amigo' ? 'activar' : 'desactivar'}?*\n\n1. Responde a un mensaje suyo.\n2. Menciónalo con *@usuario*.\n3. Escribe su *número* (Ej: 584121234567).\n4. Escribe su *@nombredeusuario*.`);
     }
 
     let memoria = leerMemoria();
@@ -79,13 +78,12 @@ let handler = async (m, { text, command, usedPrefix }) => {
     }
 };
 
-// 2. DETECTOR DE MENSAJES CON IA DE VERDAD
+// 2. DETECTOR DE MENSAJES CON IA
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
 
     let dbAmigos = leerDBAmigos();
-    
     const isActivated = dbAmigos.activados.includes(m.chat) || dbAmigos.activados.includes(m.sender);
     const isDeactivated = dbAmigos.desactivados.includes(m.chat) || dbAmigos.desactivados.includes(m.sender);
 
@@ -104,15 +102,11 @@ handler.before = async function (m, { conn }) {
         let esPrimerMensaje = memoria[m.chat].length === 0;
         let historial = memoria[m.chat].slice(-10).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
 
-        // 🧠 PROMPT DEL SISTEMA: Personalidad libre y amplia
-        let promptSistema = `Eres Aura, una asistente virtual amigable, relajada y con mucha personalidad. Estás chateando con un amigo o familiar de tu dueño. No uses lenguaje corporativo, no vendas nada, no ofrezcas catálogos. Sé natural, usa emojis, responde de forma corta, casual y con humor si la situación lo amerita. Tienes libertad de hablar de cualquier tema.`;
+        let promptSistema = `Eres Aura, una asistente virtual amigable, relajada y con mucha personalidad. Estás chateando con un amigo o familiar de tu dueño. No uses lenguaje corporativo, no vendas nada. Sé natural, usa emojis, responde de forma corta, casual y con humor si la situación lo amerita.`;
         let promptUsuario = `Historial de la charla:\n${historial}\n\nLa persona dice: "${m.text}"\nTu respuesta casual:`;
 
         let respuesta = null;
 
-        // =========================================================
-        // OPCIÓN 1: GROQ API (Llama 3.1) - ¡La mejor IA gratuita!
-        // =========================================================
         if (GROQ_API_KEY) {
             try {
                 const controller = new AbortController();
@@ -145,9 +139,6 @@ handler.before = async function (m, { conn }) {
             } catch (e) { console.log('Fallo Groq IA, usando respaldo...'); }
         }
 
-        // =========================================================
-        // OPCIÓN 2: APIS GRATUITAS (Si no hay Groq o falló)
-        // =========================================================
         if (!respuesta) {
             const apiUrls = [
                 `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(promptSistema + '\n' + promptUsuario)}`,
@@ -170,9 +161,6 @@ handler.before = async function (m, { conn }) {
             }
         }
 
-        // =========================================================
-        // OPCIÓN 3: DICCIONARIO DE RESPALDO (Si todo falla)
-        // =========================================================
         if (!respuesta) {
             let textoUsuario = m.text.toLowerCase();
             const respuestasComunes = ["¡Uy! Ahorita ando un poco desconectada. 🙏", "Se me cruzaron los cables, ¿qué me decías? 😅", "Mi cerebro artificial está tomando un respiro. 🤖💤"];
