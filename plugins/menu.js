@@ -1,30 +1,47 @@
 // plugins/menu.js
-let handler = async (m, { conn, usedPrefix }) => {
+'use strict';
+
+const handler = async (m, { conn, usedPrefix = '.' }) => {
     const LINK_CANAL = "https://whatsapp.com/channel/0029Vb9ZV5z9hXEz6RXrmm0U";
     const LINK_GRUPO = "https://chat.whatsapp.com/HKSYrNRs01YEXLDlgkjPTe";
     const LINK_GITHUB = "https://github.com/gyeshua61-ux/asistente-";
-    const URL_IMAGEN = "https://i.postimg.cc/hP46PTZK/image-81b8ee6a.jpg"; 
+    const URL_IMAGEN = "https://i.postimg.cc/hP46PTZK/image-81b8ee6a.jpg";
 
-    let menu = `
+    const menu = `
 *╭━━━━━ 🤖 AURA SYSTEM ━━━━━╮*
-*│* Panel de Control Profesional
+*│* Panel de Control Inteligente
 *╰━━━━━━━━━━━━━━━━━━━━━━━╯*
 
-*💼 GESTIÓN DE CLIENTES & AMIGOS*
-_La IA de Groq responderá automáticamente._
-*• Empresa:* \`${usedPrefix}activar\` / \`${usedPrefix}desactivar\`
-*• Amigos:* \`${usedPrefix}activar-amigo\` / \`${usedPrefix}desactivar-amigo\`
-*👉 Cómo activar (3 métodos):*
- 1️⃣ *Con número:* \`${usedPrefix}activar 58412...\`
- 2️⃣ *Sin número (@usuario):* Responde/Cita un mensaje suyo y envía el comando.
- 3️⃣ *En grupos:* Etiqueta al usuario \`${usedPrefix}activar @usuario\`.
+*🧠 INTELIGENCIA ARTIFICIAL*
+*• Gemini:* IA principal.
+*• Groq:* IA de respaldo.
+*• Respuestas:* Memoria independiente para Amigos y Empresa.
+
+*💼 GESTIÓN DE CLIENTES Y AMIGOS*
+
+*• Activar Empresa:*
+\`${usedPrefix}activar-empresa 58412...\`
+
+*• Desactivar Empresa:*
+\`${usedPrefix}desactivar-empresa 58412...\`
+
+*• Activar Amigos:*
+\`${usedPrefix}activar-amigo 58412...\`
+
+*• Desactivar Amigos:*
+\`${usedPrefix}desactivar-amigo 58412...\`
+
+*👉 También puedes activar mediante:*
+1️⃣ Escribir el número de WhatsApp.
+2️⃣ Responder a un mensaje de esa persona.
+3️⃣ Mencionar al usuario en un grupo.
 
 *🖼️ MULTIMEDIA Y HERRAMIENTAS*
 *• Stickers:* \`${usedPrefix}s\` (normal) / \`${usedPrefix}s+a\` (con audio)
 *• Conversores:* \`${usedPrefix}toimg\` (a foto) / \`${usedPrefix}tomp4\` (a video)
 *• Ajustes:* \`${usedPrefix}recortar\` (formato cuadrado 1:1)
 
-*🛒 CATÁLOGO & TIENDA ONLINE*
+*🛒 CATÁLOGO Y TIENDA ONLINE*
 *• Ver productos:* \`${usedPrefix}catalogo\`
 *• Consultar precio:* \`${usedPrefix}precio [producto]\`
 *• Vincular tienda web:* \`${usedPrefix}tienda [url]\`
@@ -58,9 +75,20 @@ _⚡ Prefijos válidos: . # / !_
 `.trim();
 
     try {
-        await conn.sendMessage(m.chat, { image: { url: URL_IMAGEN }, caption: menu }, { quoted: m });
-    } catch (e) {
-        console.log("⚠️ Error al cargar la imagen, enviando texto:", e.message);
+        await conn.sendMessage(
+            m.chat,
+            {
+                image: { url: URL_IMAGEN },
+                caption: menu
+            },
+            { quoted: m }
+        );
+    } catch (error) {
+        console.log(
+            "⚠️ Error al cargar la imagen del menú:",
+            error.message
+        );
+
         await m.reply(menu);
     }
 };
@@ -68,4 +96,5 @@ _⚡ Prefijos válidos: . # / !_
 handler.command = /^(menu|help|comandos)$/i;
 handler.tags = ['main'];
 handler.help = ['menu'];
+
 module.exports = handler;
