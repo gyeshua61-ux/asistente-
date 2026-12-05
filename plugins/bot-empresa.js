@@ -1,158 +1,179 @@
+'use strict';
+
 // plugins/bot-empresa.js
-const fs = require('fs');
+
 const path = require('path');
 
-let fetch;
-try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
+const { askAI } = require('../utils/ai');
+const { respuestaRespaldo } = require('../utils/fallback-dictionary');
 
-const DB_EMPRESA = './db_empresa.json';
-const MEMORIA_EMPRESA = './memoria_empresa.json';
-const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+const {
+  ROOT,
+  readJSON,
+  writeJSON,
+  matchesJid,
+  resolveTarget,
+  cleanHistory
+} = require('../utils/conversation-utils');
+
+const DB = path.join(ROOT, 'db_empresa.json');
+const MEMORIA = path.join(ROOT, 'memoria_empresa.json');
 
 function leerDB() {
-    if (fs.existsSync(DB_EMPRESA)) {
-        try { return JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) { return { clientes: [] }; }
-    }
-    return { clientes: [] };
+  const db = readJSON(DB, {});
+
+  return {
+    ...db,
+    clientes: Array.isArray(db.clientes)
+      ? db.clientes
+      : []
+  };
 }
-function guardarDB(db) {
-    try { fs.writeFileSync(DB_EMPRESA, JSON.stringify(db, null, 2)); } catch (e) {}
-}
+
 function leerMemoria() {
-    if (fs.existsSync(MEMORIA_EMPRESA)) {
-        try { return JSON.parse(fs.readFileSync(MEMORIA_EMPRESA, 'utf-8')); } catch (e) { return {}; }
-    }
-    return {};
-}
-function guardarMemoria(memoria) {
-    try { fs.writeFileSync(MEMORIA_EMPRESA, JSON.stringify(memoria, null, 2)); } catch (e) {}
+  return readJSON(MEMORIA, {});
 }
 
-async function llamarIA(promptSistema, promptUsuario, timeoutMs = 10000) {
-    if (GROQ_API_KEY) {
-        try {
-            const ctrl = new AbortController();
-            const to = setTimeout(() => ctrl.abort(), timeoutMs);
-            const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    model: 'llama-3.1-8b-instant',
-                    messages: [{ role: 'system', content: promptSistema }, { role: 'user', content: promptUsuario }],
-                    max_tokens: 300, temperature: 0.6
-                }),
-                signal: ctrl.signal
-            });
-            clearTimeout(to);
-            if (res.ok) {
-                const json = await res.json();
-                if (json.choices?.[0]?.message) return json.choices[0].message.content.trim();
-            }
-        } catch (e) { console.log('Fallo Groq Empresa:', e.message); }
-    }
-    return null;
+// Activar o desactivar la atención empresarial.
+async function handler(m, { conn, text, command }) {
+  const db = leerDB();
+  const jid = await resolveTarget(m, text, conn);
+
+  if (!jid) {
+    return m.reply(
+      '⚠️ ¿A qué cliente quieres activar o desactivar? Escribe su número, responde a su mensaje o menciónalo.'
+    );
+  }
+
+  const numero = jid.split('@')[0];
+
+  if (command.startsWith('desactivar')) {
+    db.clientes = db.clientes.filter(
+      x =>
+        x !== jid &&
+        x.split('@')[0].split(':')[0] !==
+        numero.split(':')[0]
+    );
+
+    writeJSON(DB, db);
+
+    return m.reply(
+      `🛑 Atención Empresa desactivada para @${numero}.`
+    );
+  }
+
+  db.clientes = [
+    ...new Set([...db.clientes, jid])
+  ];
+
+  writeJSON(DB, db);
+
+  return m.reply(
+    `💼 Atención Empresa activada para @${numero}. Aura atenderá con tono profesional.`
+  );
 }
 
-let handler = async (m, { conn, text, command }) => {
-    console.log(`🤖 [DEBUG V2] Comando recibido en bot-empresa: "${command}"`);
-    
-    let db = leerDB();
-    let targetJid = null;
-    let nombreMostrar = '';
+// Sistema de respuestas de Empresa.
+handler.before = async function (m) {
+  if (
+    m.isGroup ||
+    m.fromMe ||
+    !m.text ||
+    /^[.#/!]/.test(m.text)
+  ) {
+    return false;
+  }
 
-    if (m.mentionedJid && m.mentionedJid[0]) {
-        targetJid = m.mentionedJid[0];
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (m.quoted && m.quoted.sender) {
-        targetJid = m.quoted.sender;
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-        let numero = text.replace(/\D/g, '');
-        try {
-            const [result] = await conn.onWhatsApp(numero);
-            if (result && result.exists) {
-                targetJid = result.jid; 
-            } else {
-                targetJid = numero + '@s.whatsapp.net';
-            }
-        } catch (e) {
-            targetJid = numero + '@s.whatsapp.net';
-        }
-        nombreMostrar = `+${numero}`;
-    }
+  const candidates = [
+    m.sender,
+    m.chat,
+    m.key?.remoteJidAlt
+  ].filter(Boolean);
 
-    if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el número (Ej: .activar 58412...)\n👉 O cita (responde) un mensaje de esa persona.\n👉 O menciónalo en un grupo (@usuario).`);
-    }
+  const db = leerDB();
 
-    // RADAR 1: Si el comando es desactivar
-    if (command === 'desactivar' || command === 'desactivar-empresa') {
-        console.log(`🛑 [DEBUG V2] Entrando a la lógica de DESACTIVAR`);
-        db.clientes = db.clientes.filter(c => c !== targetJid);
-        const numTarget = targetJid.split('@')[0].split(':')[0];
-        db.clientes = db.clientes.filter(c => c.split('@')[0].split(':')[0] !== numTarget);
-        guardarDB(db);
-        return m.reply(`🛑 [V2] *Modo Empresa Desactivado* para ${nombreMostrar}.`);
-    } 
-    
-    // RADAR 2: Si el comando es activar
-    if (command === 'activar' || command === 'activar-empresa') {
-        console.log(`💼 [DEBUG V2] Entrando a la lógica de ACTIVAR`);
-        if (!db.clientes.includes(targetJid)) db.clientes.push(targetJid);
-        guardarDB(db);
-        return m.reply(`💼 [V2] *Modo Empresa Activado* para ${nombreMostrar}. Aura atenderá con IA profesional.`);
-    }
-};
+  if (!matchesJid(db.clientes, candidates)) {
+    return false;
+  }
 
-handler.before = async function (m, { conn }) {
-    if (m.isGroup || m.fromMe || !m.text) return false;
-    if (/^[.#/!]/.test(m.text)) return false;
+  const memoria = leerMemoria();
+  const historial = cleanHistory(memoria[m.chat]);
+  const texto = m.text.trim();
 
-    let db = leerDB();
-    let senderNum = m.sender.split('@')[0].split(':')[0];
-    let chatNum = m.chat.split('@')[0].split(':')[0];
+  const system = `Eres Aura, una asistente virtual profesional de atención al cliente.
 
-    let senderPhone = senderNum;
-    if (m.sender.endsWith('@lid') && m.key.remoteJidAlt) {
-        senderPhone = m.key.remoteJidAlt.split('@')[0].split(':')[0];
-    }
+Tu trabajo es atender clientes de manera cordial, inteligente, clara y resolutiva.
 
-    let esCliente = db.clientes.some(cliente => {
-        let numGuardado = cliente.split('@')[0].split(':')[0];
-        return numGuardado === senderNum || numGuardado === chatNum || numGuardado === senderPhone;
+REGLAS:
+- Responde siempre en español natural.
+- Mantén un tono profesional y amable.
+- Comprende primero lo que el cliente necesita.
+- No repitas saludos en cada mensaje.
+- Recuerda el contexto de la conversación.
+- Si faltan datos, haz una sola pregunta concreta.
+- Atiende quejas con empatía y busca una solución.
+- Nunca inventes precios, inventario, horarios, políticas o tiempos de entrega.
+- Si no conoces un dato de la empresa, explica que debe confirmarse.
+- No respondas con frases genéricas si puedes contestar directamente.
+- No agregues firmas ni etiquetas al final.
+
+Responde de forma breve, útil y natural.`;
+
+  let result;
+
+  try {
+    result = await askAI({
+      system,
+      history: historial,
+      user: texto,
+      maxTokens: 400,
+      temperature: 0.55
+    });
+  } catch (error) {
+    console.error(
+      '[EMPRESA] Error al consultar IA:',
+      error.message
+    );
+
+    result = { text: null };
+  }
+
+  const respuesta =
+    result?.text?.trim() ||
+    respuestaRespaldo({
+      texto,
+      tipo: 'empresa',
+      historial
     });
 
-    if (!esCliente) return false; 
+  historial.push({
+    rol: 'Cliente',
+    texto
+  });
 
-    console.log(`🚨 [EMPRESA] ¡CLIENTE DETECTADO! El número ${senderNum} ha escrito.`);
+  historial.push({
+    rol: 'Aura',
+    texto: respuesta
+  });
 
-    const textoCliente = m.text.trim();
-    let memoria = leerMemoria();
-    if (!memoria[m.chat]) memoria[m.chat] = [];
-    const esPrimerMensaje = memoria[m.chat].length === 0;
-    
-    let promptSistema = `Eres Aura, la asistente virtual de atención al cliente. Tono profesional y persuasivo.`;
-    
-    try {
-        let historial = memoria[m.chat].slice(-8).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
-        let promptUsuario = `Historial:\n${historial}\n\nCliente: "${textoCliente}"\nRespuesta de Aura:`;
-        
-        const respuestaIA = await llamarIA(promptSistema, promptUsuario);
-        let respuesta = respuestaIA || "En un momento te atiendo. 🙏";
-        
-        if (esPrimerMensaje) respuesta = `¡Hola! 👋 Soy *Aura*. 😊\n\n` + respuesta;
-        respuesta += `\n\n_🤖 Aura - Asistente Virtual_`;
-        
-        memoria[m.chat].push({ rol: 'Cliente', texto: textoCliente });
-        memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
-        if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
-        guardarMemoria(memoria);
-        
-        await new Promise(r => setTimeout(r, 1000));
-        await conn.sendMessage(m.chat, { text: respuesta }, { quoted: m });
-    } catch (e) { console.log('❌ Error IA Empresa:', e); }
-    return true;
+  memoria[m.chat] = historial.slice(-20);
+
+  writeJSON(MEMORIA, memoria);
+
+  try {
+    await m.reply(respuesta);
+  } catch (error) {
+    console.error(
+      '[EMPRESA] No se pudo enviar respuesta:',
+      error.message
+    );
+  }
+
+  return true;
 };
 
-handler.command = /^(activar|activar-empresa|desactivar|desactivar-empresa)$/i;
+// Comandos exclusivos para evitar conflictos con otros plugins.
+handler.command =
+  /^(activar-empresa|desactivar-empresa)$/i;
+
 module.exports = handler;
