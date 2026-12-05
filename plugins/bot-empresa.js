@@ -54,23 +54,39 @@ async function llamarIA(promptSistema, promptUsuario, timeoutMs = 10000) {
     return null;
 }
 
-// 1. COMANDOS DE ACTIVACIÓN
 let handler = async (m, { conn, text, command }) => {
     let db = leerDB();
     let targetJid = null;
     let nombreMostrar = '';
 
-    if (m.quoted && m.quoted.sender) {
+    // 🔥 1. Si mencionan a alguien en un grupo (@usuario)
+    if (m.mentionedJid && m.mentionedJid[0]) {
+        targetJid = m.mentionedJid[0];
+        nombreMostrar = `@${targetJid.split('@')[0]}`;
+    } 
+    // 🔥 2. Si citan (responden) a un mensaje
+    else if (m.quoted && m.quoted.sender) {
         targetJid = m.quoted.sender;
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
+    } 
+    // 🔥 3. Si escriben un número
+    else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
         let numero = text.replace(/\D/g, '');
-        targetJid = numero + '@s.whatsapp.net';
+        try {
+            const [result] = await conn.onWhatsApp(numero);
+            if (result && result.exists) {
+                targetJid = result.jid; 
+            } else {
+                targetJid = numero + '@s.whatsapp.net';
+            }
+        } catch (e) {
+            targetJid = numero + '@s.whatsapp.net';
+        }
         nombreMostrar = `+${numero}`;
     }
 
     if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el comando junto al número (Ej: .activar 58412...)\n👉 O responde a un mensaje de esa persona con el comando.`);
+        return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el número (Ej: .activar 58412...)\n👉 O cita (responde) un mensaje de esa persona.\n👉 O menciónalo en un grupo (@usuario).`);
     }
 
     if (command.includes('activar')) {
@@ -80,31 +96,34 @@ let handler = async (m, { conn, text, command }) => {
     }
     if (command.includes('desactivar')) {
         db.clientes = db.clientes.filter(c => c !== targetJid);
+        const numTarget = targetJid.split('@')[0].split(':')[0];
+        db.clientes = db.clientes.filter(c => c.split('@')[0].split(':')[0] !== numTarget);
         guardarDB(db);
         return m.reply(`🛑 *Modo Empresa Desactivado* para ${nombreMostrar}.`);
     }
 };
 
-// 2. DETECTOR DE MENSAJES
 handler.before = async function (m, { conn }) {
     if (m.isGroup || m.fromMe || !m.text) return false;
     if (/^[.#/!]/.test(m.text)) return false;
 
     let db = leerDB();
-    
-    // 🔎 Limpiamos el número para que coincida sin importar el @s.whatsapp.net o @lid
     let senderNum = m.sender.split('@')[0].split(':')[0];
     let chatNum = m.chat.split('@')[0].split(':')[0];
 
+    let senderPhone = senderNum;
+    if (m.sender.endsWith('@lid') && m.key.remoteJidAlt) {
+        senderPhone = m.key.remoteJidAlt.split('@')[0].split(':')[0];
+    }
+
     let esCliente = db.clientes.some(cliente => {
         let numGuardado = cliente.split('@')[0].split(':')[0];
-        return numGuardado === senderNum || numGuardado === chatNum;
+        return numGuardado === senderNum || numGuardado === chatNum || numGuardado === senderPhone;
     });
 
     if (!esCliente) return false; 
 
     console.log(`🚨 [EMPRESA] ¡CLIENTE DETECTADO! El número ${senderNum} ha escrito.`);
-    console.log(`[EMPRESA] El bot va a responder a: ${m.text}`);
 
     const textoCliente = m.text.trim();
     let memoria = leerMemoria();
@@ -130,7 +149,6 @@ handler.before = async function (m, { conn }) {
         
         await new Promise(r => setTimeout(r, 1000));
         await conn.sendMessage(m.chat, { text: respuesta }, { quoted: m });
-        console.log(`✅ [EMPRESA] Respuesta enviada con éxito.`);
     } catch (e) { console.log('❌ Error IA Empresa:', e); }
     return true;
 };
