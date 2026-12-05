@@ -6,65 +6,62 @@ let handler = async (m, { conn, usedPrefix }) => {
     const URL_IMAGEN = "https://i.postimg.cc/hP46PTZK/image-81b8ee6a.jpg"; 
 
     let menu = `
-*🤖 AURA - SISTEMA DE GESTIÓN 🤖*
-_Panel de control y automatización._
+*╭━━━━━ 🤖 AURA SYSTEM ━━━━━╮*
+*│* Panel de Control Profesional
+*╰━━━━━━━━━━━━━━━━━━━━━━━╯*
+
+*💼 GESTIÓN DE CLIENTES & AMIGOS*
+_La IA de Groq responderá automáticamente._
+*• Empresa:* \`${usedPrefix}activar\` / \`${usedPrefix}desactivar\`
+*• Amigos:* \`${usedPrefix}activar-amigo\` / \`${usedPrefix}desactivar-amigo\`
+*👉 Cómo activar (3 métodos):*
+ 1️⃣ *Con número:* \`${usedPrefix}activar 58412...\`
+ 2️⃣ *Sin número (@usuario):* Responde/Cita un mensaje suyo y envía el comando.
+ 3️⃣ *En grupos:* Etiqueta al usuario \`${usedPrefix}activar @usuario\`.
 
 *🖼️ MULTIMEDIA Y HERRAMIENTAS*
-• ${usedPrefix}s / ${usedPrefix}s+a (Crear stickers con o sin audio)
-• ${usedPrefix}toimg (Sticker a imagen)
-• ${usedPrefix}tomp4 (Sticker a video)
-• ${usedPrefix}recortar (Ajuste cuadrado 1:1)
+*• Stickers:* \`${usedPrefix}s\` (normal) / \`${usedPrefix}s+a\` (con audio)
+*• Conversores:* \`${usedPrefix}toimg\` (a foto) / \`${usedPrefix}tomp4\` (a video)
+*• Ajustes:* \`${usedPrefix}recortar\` (formato cuadrado 1:1)
 
-*💼 ATENCIÓN AL CLIENTE (IA GROQ)*
-• ${usedPrefix}activar [número]
-• ${usedPrefix}desactivar [número]
-_👉 Cómo activar:_
-_1. Chat Privado: Escribe el número (Ej: .activar 58412...)._
-_2. Sin número visible: Responde (cita) a un mensaje suyo y pon el comando._
-
-*🧠 MÓDULO DE CONVERSACIÓN (IA GROQ)*
-• ${usedPrefix}activar-amigo [número]
-• ${usedPrefix}desactivar-amigo [número]
-_👉 Mismo método: Usa el número, o cita su mensaje._
-
-*🛒 CATÁLOGO Y TIENDA ONLINE*
-• ${usedPrefix}catalogo (Ver todos los productos)
-• ${usedPrefix}precio [producto] (Consultar precio)
-• ${usedPrefix}tienda [url] (Vincular tienda web)
-• ${usedPrefix}agregar / ${usedPrefix}eliminar
+*🛒 CATÁLOGO & TIENDA ONLINE*
+*• Ver productos:* \`${usedPrefix}catalogo\`
+*• Consultar precio:* \`${usedPrefix}precio [producto]\`
+*• Vincular tienda web:* \`${usedPrefix}tienda [url]\`
+*• Gestión:* \`${usedPrefix}agregar\` / \`${usedPrefix}eliminar\`
 
 *🎮 SISTEMA DE CLANES (FREE FIRE)*
-• ${usedPrefix}menu-clan (Ver sub-comandos)
-• ${usedPrefix}registrar [ID] (Crear perfil)
-• ${usedPrefix}agendar [Día Hora] | [Cupos]
-• ${usedPrefix}anotarme (Entrar a la sala)
-• ${usedPrefix}ranking (Top semanal)
-• ${usedPrefix}stats / ${usedPrefix}miperfil
+*• Panel Clan:* \`${usedPrefix}menu-clan\`
+*• Registro:* \`${usedPrefix}registrar [ID Garena]\`
+*• Salas:* \`${usedPrefix}agendar [Día Hora] | [Cupos]\`
+*• Anotarse:* \`${usedPrefix}anotarme\`
+*• Ránking:* \`${usedPrefix}ranking\` / \`${usedPrefix}stats\`
 
 *🛡️ MODERACIÓN Y SEGURIDAD*
-• ${usedPrefix}guardian on / off (Anti-spam)
-• ${usedPrefix}ban @usuario
-• ${usedPrefix}activar-admin / ${usedPrefix}desactivar-admin
+*• Anti-spam:* \`${usedPrefix}guardian on/off\`
+*• Expulsar:* \`${usedPrefix}ban @usuario\`
+*• Dar poder:* \`${usedPrefix}activar-admin 58412...\`
 
 *⚙️ AJUSTES DEL SISTEMA*
-• ${usedPrefix}grupos on/off (Permitir en grupos)
-• ${usedPrefix}privado on/off (Permitir en privado)
-• ${usedPrefix}listagrupos
+*• Grupos:* \`${usedPrefix}grupos on/off\`
+*• Privados:* \`${usedPrefix}privado on/off\`
+*• Ver grupos:* \`${usedPrefix}listagrupos\`
 
-*👑 CREADOR Y COMUNIDAD*
-• Desarrollador: *MC AURA* 🎤🔥
-• Canal Oficial: ${LINK_CANAL}
-• Grupo Soporte: ${LINK_GRUPO}
-• Código Fuente: ${LINK_GITHUB}
+*╭━━━━━ 👑 COMUNIDAD ━━━━━╮*
+*│* 👨‍💻 Dev: *MC AURA* 🎤🔥
+*│* 📢 Canal: ${LINK_CANAL}
+*│* 💬 Soporte: ${LINK_GRUPO}
+*│* 💻 GitHub: ${LINK_GITHUB}
+*╰━━━━━━━━━━━━━━━━━━━━━━━╯*
 
-_Prefijos permitidos: . # / !_
-`;
+_⚡ Prefijos válidos: . # / !_
+`.trim();
 
     try {
-        await conn.sendMessage(m.chat, { image: { url: URL_IMAGEN }, caption: menu.trim() }, { quoted: m });
+        await conn.sendMessage(m.chat, { image: { url: URL_IMAGEN }, caption: menu }, { quoted: m });
     } catch (e) {
         console.log("⚠️ Error al cargar la imagen, enviando texto:", e.message);
-        await m.reply(menu.trim());
+        await m.reply(menu);
     }
 };
 
