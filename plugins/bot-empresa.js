@@ -1,4 +1,3 @@
-// plugins/bot-empresa.js
 'use strict';
 
 const path = require('path');
@@ -85,9 +84,10 @@ handler.before = async function (m) {
   const historial = cleanHistory(memoria[m.chat]);
   const texto = m.text.trim();
 
-  // Recuperar y actualizar los recuerdos del cliente.
+  // Guardar información relevante del cliente.
   rememberFromMessage('empresa', m.chat, texto);
 
+  // Recuperar los recuerdos de este cliente.
   const recuerdos = formatMemories('empresa', m.chat);
 
   const system = `Eres Aura, un asistente virtual de atención al cliente.
@@ -120,13 +120,17 @@ ${recuerdos}`;
     result = { text: null };
   }
 
-  const respuesta =
-    result?.text?.trim() ||
-    respuestaRespaldo({
+  let respuesta = result?.text?.trim();
+
+  // Respaldo local si las dos IA fallan.
+  if (!respuesta) {
+    respuesta = respuestaRespaldo({
       texto,
       tipo: 'empresa',
-      historial
+      historial,
+      recuerdos
     });
+  }
 
   const actualizado = appendHistory(
     historial,
