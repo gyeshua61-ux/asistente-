@@ -1,177 +1,153 @@
 // plugins/bot-amigos.js
-const fs = require('fs');
-let fetch;
-try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
+'use strict';
 
-const DB_AMIGOS = './db_amigos.json';
-const DB_EMPRESA = './db_empresa.json'; 
-const MEMORIA_AMIGOS = './memoria_amigos.json';
-const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+const path = require('path');
+const { askAI } = require('../utils/ai');
+const { respuestaRespaldo } = require('../utils/fallback-dictionary');
+const {
+  ROOT,
+  readJSON,
+  writeJSON,
+  matchesJid,
+  resolveTarget,
+  cleanHistory
+} = require('../utils/conversation-utils');
 
-function leerDBAmigos() {
-    if (fs.existsSync(DB_AMIGOS)) {
-        try { 
-            let data = JSON.parse(fs.readFileSync(DB_AMIGOS, 'utf-8')); 
-            return { activados: data.activados || [], desactivados: data.desactivados || [] };
-        } catch (e) { return { activados: [], desactivados: [] }; }
-    }
-    return { activados: [], desactivados: [] };
-}
-function guardarDBAmigos(db) {
-    try { fs.writeFileSync(DB_AMIGOS, JSON.stringify(db, null, 2)); } catch (e) {}
-}
-function leerMemoria() {
-    if (fs.existsSync(MEMORIA_AMIGOS)) {
-        try { return JSON.parse(fs.readFileSync(MEMORIA_AMIGOS, 'utf-8')); } catch (e) { return {}; }
-    }
-    return {};
-}
-function guardarMemoria(memoria) {
-    try { fs.writeFileSync(MEMORIA_AMIGOS, JSON.stringify(memoria, null, 2)); } catch (e) {}
-}
+const DB_AMIGOS = path.join(ROOT, 'db_amigos.json');
+const DB_EMPRESA = path.join(ROOT, 'db_empresa.json');
+const MEMORIA = path.join(ROOT, 'memoria_amigos.json');
 
-let handler = async (m, { text, command, usedPrefix, conn }) => {
-    let dbAmigos = leerDBAmigos();
-    let targetJid = null;
-    let nombreMostrar = '';
-
-    if (m.mentionedJid && m.mentionedJid[0]) {
-        targetJid = m.mentionedJid[0];
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (m.quoted && m.quoted.sender) {
-        targetJid = m.quoted.sender;
-        nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
-        let numero = text.replace(/\D/g, '');
-        try {
-            const [result] = await conn.onWhatsApp(numero);
-            if (result && result.exists) {
-                targetJid = result.jid;
-            } else {
-                targetJid = numero + '@s.whatsapp.net';
-            }
-        } catch (e) {
-            targetJid = numero + '@s.whatsapp.net';
-        }
-        nombreMostrar = `+${numero}`;
-    }
-
-    if (!targetJid) {
-        return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el número (Ej: .activar-amigo 58412...)\n👉 O cita (responde) un mensaje de esa persona.\n👉 O menciónalo en un grupo (@usuario).`);
-    }
-
-    let memoria = leerMemoria();
-
-    // 🔥 CORRECCIÓN AQUÍ: Evaluar 'desactivar' PRIMERO y usar startsWith
-    if (command.startsWith('desactivar')) {
-        if (!dbAmigos.desactivados.includes(targetJid)) dbAmigos.desactivados.push(targetJid);
-        const numTarget = targetJid.split('@')[0].split(':')[0];
-        dbAmigos.activados = dbAmigos.activados.filter(c => c !== targetJid && c.split('@')[0].split(':')[0] !== numTarget);
-        guardarDBAmigos(dbAmigos);
-        return m.reply(`🛑 *Módulo de Conversación Desactivado* para ${nombreMostrar}. El bot lo ignorará.`);
-    }
-
-    if (command.startsWith('activar')) {
-        if (!dbAmigos.activados.includes(targetJid)) dbAmigos.activados.push(targetJid);
-        dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== targetJid);
-        
-        const numTarget = targetJid.split('@')[0].split(':')[0];
-        dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c.split('@')[0].split(':')[0] !== numTarget);
-
-        guardarDBAmigos(dbAmigos);
-        if (memoria[targetJid]) {
-            delete memoria[targetJid]; 
-            guardarMemoria(memoria);
-        }
-        return m.reply(`🧠 *Módulo de Conversación Activado* para ${nombreMostrar}. La IA Groq chateará de forma natural.`);
-    }
+const leerDB = () => {
+  const d = readJSON(DB_AMIGOS, {});
+  return {
+    activados: Array.isArray(d.activados) ? d.activados : [],
+    desactivados: Array.isArray(d.desactivados) ? d.desactivados : []
+  };
 };
 
-handler.before = async function (m, { conn }) {
-    if (m.isGroup || m.fromMe || !m.text) return false;
-    if (/^[.#/!]/.test(m.text)) return false;
+const leerMemoria = () => readJSON(MEMORIA, {});
 
-    let dbAmigos = leerDBAmigos();
-    let senderNum = m.sender.split('@')[0].split(':')[0];
-    let chatNum = m.chat.split('@')[0].split(':')[0];
+async function handler(m, { text, command, conn }) {
+  const db = leerDB();
+  const jid = await resolveTarget(m, text, conn);
 
-    let senderPhone = senderNum;
-    if (m.sender.endsWith('@lid') && m.key.remoteJidAlt) {
-        senderPhone = m.key.remoteJidAlt.split('@')[0].split(':')[0];
-    }
+  if (!jid) {
+    return m.reply(
+      '⚠️ ¿A quién quieres activar o desactivar? Escribe su número, responde a su mensaje o menciónalo.'
+    );
+  }
 
-    const isActivated = dbAmigos.activados.some(jid => {
-        let num = jid.split('@')[0].split(':')[0];
-        return num === senderNum || num === chatNum || num === senderPhone;
+  const numero = jid.split('@')[0];
+
+  if (command.startsWith('desactivar')) {
+    db.desactivados = [...new Set([...db.desactivados, jid])];
+    db.activados = db.activados.filter(
+      x => x !== jid &&
+      x.split('@')[0].split(':')[0] !== numero.split(':')[0]
+    );
+
+    writeJSON(DB_AMIGOS, db);
+    return m.reply(`🛑 Conversación de Amigos desactivada para @${numero}.`);
+  }
+
+  db.activados = [...new Set([...db.activados, jid])];
+  db.desactivados = db.desactivados.filter(
+    x => x !== jid &&
+    x.split('@')[0].split(':')[0] !== numero.split(':')[0]
+  );
+
+  writeJSON(DB_AMIGOS, db);
+  return m.reply(`🧠 Aura Amigos está activada para @${numero}.`);
+}
+
+handler.before = async function (m) {
+  if (
+    m.isGroup ||
+    m.fromMe ||
+    !m.text ||
+    /^[.#/!]/.test(m.text)
+  ) return false;
+
+  const db = leerDB();
+  const candidates = [
+    m.sender,
+    m.chat,
+    m.key?.remoteJidAlt
+  ].filter(Boolean);
+
+  if (!matchesJid(db.activados, candidates)) return false;
+  if (matchesJid(db.desactivados, candidates)) return false;
+
+  // Evita que Amigos responda a clientes registrados en Empresa.
+  const empresa = readJSON(DB_EMPRESA, { clientes: [] });
+
+  if (matchesJid(empresa.clientes, candidates)) return false;
+
+  const memoria = leerMemoria();
+  const historial = cleanHistory(memoria[m.chat]);
+  const texto = m.text.trim();
+
+  const system = `Eres Aura, una amiga virtual conversacional, cálida, espontánea y respetuosa.
+Hablas en español natural y adaptas el tono a la persona.
+No repitas saludos ni frases; responde al mensaje concreto y recuerda el contexto del historial.
+Si la persona está triste, escucha con empatía sin juzgar.
+No inventes hechos, promesas ni recuerdos.
+Responde normalmente en 1 a 4 frases, sin decir que eres una IA salvo que te pregunten.
+No agregues firmas ni etiquetas al final.`;
+
+  let result;
+
+  try {
+    result = await askAI({
+      system,
+      history: historial,
+      user: texto,
+      maxTokens: 350,
+      temperature: 0.85
     });
-    
-    const isDeactivated = dbAmigos.desactivados.some(jid => {
-        let num = jid.split('@')[0].split(':')[0];
-        return num === senderNum || num === chatNum || num === senderPhone;
+  } catch (e) {
+    console.error('[AMIGOS] Error al consultar IA:', e.message);
+    result = { text: null };
+  }
+
+  let respuesta =
+    result?.text?.trim() ||
+    respuestaRespaldo({
+      texto,
+      tipo: 'amigos',
+      historial
     });
 
-    if (!isActivated || isDeactivated) return false;
-
-    let dbEmpresa = { clientes: [] };
-    if (fs.existsSync(DB_EMPRESA)) {
-        try { dbEmpresa = JSON.parse(fs.readFileSync(DB_EMPRESA, 'utf-8')); } catch (e) {}
-    }
-    
-    let esClienteEmpresa = dbEmpresa.clientes.some(jid => {
-        let num = jid.split('@')[0].split(':')[0];
-        return num === senderNum || num === chatNum || num === senderPhone;
+  if (
+    historial.length &&
+    historial.at(-1)?.texto &&
+    respuesta.toLowerCase() ===
+    String(historial.at(-1).texto).toLowerCase()
+  ) {
+    respuesta = respuestaRespaldo({
+      texto,
+      tipo: 'amigos',
+      historial
     });
-    if (esClienteEmpresa) return false; 
+  }
 
-    console.log(`🚨 [AMIGOS] ¡AMIGO DETECTADO! El número ${senderNum} ha escrito.`);
+  historial.push({ rol: 'Persona', texto });
+  historial.push({ rol: 'Aura', texto: respuesta });
 
-    try {
-        let memoria = leerMemoria();
-        if (!memoria[m.chat]) memoria[m.chat] = [];
-        let esPrimerMensaje = memoria[m.chat].length === 0;
-        let historial = memoria[m.chat].slice(-10).map(msg => `${msg.rol}: ${msg.texto}`).join('\n');
+  memoria[m.chat] = historial.slice(-20);
+  writeJSON(MEMORIA, memoria);
 
-        let promptSistema = `Eres Aura, una asistente virtual amigable y relajada. Chateas con un amigo de tu dueño. Sé natural y casual.`;
-        let promptUsuario = `Historial:\n${historial}\n\nPersona: "${m.text}"\nTu respuesta casual:`;
+  try {
+    await m.reply(respuesta);
+  } catch (e) {
+    console.error('[AMIGOS] No se pudo enviar respuesta:', e.message);
+  }
 
-        let respuesta = null;
-        if (GROQ_API_KEY) {
-            try {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 10000); 
-                let res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        model: 'llama-3.1-8b-instant',
-                        messages: [{ role: 'system', content: promptSistema }, { role: 'user', content: promptUsuario }],
-                        max_tokens: 250, temperature: 0.8
-                    }),
-                    signal: controller.signal
-                });
-                clearTimeout(timeoutId);
-                if (res.ok) {
-                    let json = await res.json();
-                    if (json.choices?.[0]?.message) respuesta = json.choices[0].message.content.trim();
-                }
-            } catch (e) { console.log('Fallo Groq IA Amigos...'); }
-        }
-
-        if (!respuesta) respuesta = "¡Uy! Ahorita ando un poco desconectada. 🙏";
-
-        respuesta += "\n\n_🤖 Aura - Asistente Virtual_";
-        if (esPrimerMensaje) respuesta = "¡Hola! 👋 Soy Aura, el asistente virtual de mi dueño. 😊\n\n" + respuesta;
-
-        memoria[m.chat].push({ rol: 'Persona', texto: m.text });
-        memoria[m.chat].push({ rol: 'Aura', texto: respuesta });
-        if (memoria[m.chat].length > 20) memoria[m.chat] = memoria[m.chat].slice(-20);
-        guardarMemoria(memoria);
-
-        await new Promise(r => setTimeout(r, 1000));
-        await m.reply(respuesta); 
-    } catch (e) { console.log('Error bot-amigos:', e); }
-    return true; 
+  return true;
 };
 
 handler.command = /^(activar-amigos?|desactivar-amigos?)$/i;
+
 module.exports = handler;
+
+        
