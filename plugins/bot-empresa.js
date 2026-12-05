@@ -1,7 +1,6 @@
 // plugins/bot-empresa.js
 const fs = require('fs');
 const path = require('path');
-const { buscarEnTiendaWeb, detectarConsultaProducto, extraerTerminoBusqueda } = require('../utils/tienda');
 
 let fetch;
 try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
@@ -55,6 +54,8 @@ async function llamarIA(promptSistema, promptUsuario, timeoutMs = 10000) {
 }
 
 let handler = async (m, { conn, text, command }) => {
+    console.log(`🤖 [DEBUG V2] Comando recibido en bot-empresa: "${command}"`);
+    
     let db = leerDB();
     let targetJid = null;
     let nombreMostrar = '';
@@ -84,19 +85,22 @@ let handler = async (m, { conn, text, command }) => {
         return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el número (Ej: .activar 58412...)\n👉 O cita (responde) un mensaje de esa persona.\n👉 O menciónalo en un grupo (@usuario).`);
     }
 
-    // 🔥 CORRECCIÓN AQUÍ: Evaluar 'desactivar' PRIMERO y usar startsWith
-    if (command.startsWith('desactivar')) {
+    // RADAR 1: Si el comando es desactivar
+    if (command === 'desactivar' || command === 'desactivar-empresa') {
+        console.log(`🛑 [DEBUG V2] Entrando a la lógica de DESACTIVAR`);
         db.clientes = db.clientes.filter(c => c !== targetJid);
         const numTarget = targetJid.split('@')[0].split(':')[0];
         db.clientes = db.clientes.filter(c => c.split('@')[0].split(':')[0] !== numTarget);
         guardarDB(db);
-        return m.reply(`🛑 *Modo Empresa Desactivado* para ${nombreMostrar}.`);
+        return m.reply(`🛑 [V2] *Modo Empresa Desactivado* para ${nombreMostrar}.`);
     } 
     
-    if (command.startsWith('activar')) {
+    // RADAR 2: Si el comando es activar
+    if (command === 'activar' || command === 'activar-empresa') {
+        console.log(`💼 [DEBUG V2] Entrando a la lógica de ACTIVAR`);
         if (!db.clientes.includes(targetJid)) db.clientes.push(targetJid);
         guardarDB(db);
-        return m.reply(`💼 *Modo Empresa Activado* para ${nombreMostrar}. Aura atenderá con IA profesional.`);
+        return m.reply(`💼 [V2] *Modo Empresa Activado* para ${nombreMostrar}. Aura atenderá con IA profesional.`);
     }
 };
 
