@@ -59,18 +59,13 @@ let handler = async (m, { conn, text, command }) => {
     let targetJid = null;
     let nombreMostrar = '';
 
-    // 🔥 1. Si mencionan a alguien en un grupo (@usuario)
     if (m.mentionedJid && m.mentionedJid[0]) {
         targetJid = m.mentionedJid[0];
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } 
-    // 🔥 2. Si citan (responden) a un mensaje
-    else if (m.quoted && m.quoted.sender) {
+    } else if (m.quoted && m.quoted.sender) {
         targetJid = m.quoted.sender;
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } 
-    // 🔥 3. Si escriben un número
-    else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
+    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
         let numero = text.replace(/\D/g, '');
         try {
             const [result] = await conn.onWhatsApp(numero);
@@ -89,17 +84,19 @@ let handler = async (m, { conn, text, command }) => {
         return m.reply(`⚠️ *¿A quién quieres activar?*\n\n👉 Escribe el número (Ej: .activar 58412...)\n👉 O cita (responde) un mensaje de esa persona.\n👉 O menciónalo en un grupo (@usuario).`);
     }
 
-    if (command.includes('activar')) {
-        if (!db.clientes.includes(targetJid)) db.clientes.push(targetJid);
-        guardarDB(db);
-        return m.reply(`💼 *Modo Empresa Activado* para ${nombreMostrar}. Aura atenderá con IA profesional.`);
-    }
-    if (command.includes('desactivar')) {
+    // 🔥 CORRECCIÓN AQUÍ: Evaluar 'desactivar' PRIMERO y usar startsWith
+    if (command.startsWith('desactivar')) {
         db.clientes = db.clientes.filter(c => c !== targetJid);
         const numTarget = targetJid.split('@')[0].split(':')[0];
         db.clientes = db.clientes.filter(c => c.split('@')[0].split(':')[0] !== numTarget);
         guardarDB(db);
         return m.reply(`🛑 *Modo Empresa Desactivado* para ${nombreMostrar}.`);
+    } 
+    
+    if (command.startsWith('activar')) {
+        if (!db.clientes.includes(targetJid)) db.clientes.push(targetJid);
+        guardarDB(db);
+        return m.reply(`💼 *Modo Empresa Activado* para ${nombreMostrar}. Aura atenderá con IA profesional.`);
     }
 };
 
