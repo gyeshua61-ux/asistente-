@@ -1,8 +1,10 @@
-
 {
   "$schema": "https://schema.railpack.com",
   "deploy": {
-    "aptPackages": ["...", "ffmpeg"],
+    "aptPackages": [
+      "ffmpeg"
+    ],
     "startCommand": "npm start"
   }
 }
+
