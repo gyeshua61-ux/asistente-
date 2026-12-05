@@ -2,7 +2,6 @@
 'use strict';
 
 const path = require('path');
-
 const { askAI } = require('../utils/ai');
 const { respuestaRespaldo } = require('../utils/fallback-dictionary');
 
@@ -15,6 +14,11 @@ const {
   cleanHistory,
   appendHistory
 } = require('../utils/conversation-utils');
+
+const {
+  rememberFromMessage,
+  formatMemories
+} = require('../utils/ai-memory');
 
 const DB_AMIGOS = path.join(ROOT, 'db_amigos.json');
 const DB_EMPRESA = path.join(ROOT, 'db_empresa.json');
@@ -31,7 +35,6 @@ const leerDB = () => {
 
 const leerMemoria = () => readJSON(MEMORIA, {});
 
-// Activar o desactivar Aura Amigos para un usuario.
 async function handler(m, { text, command, conn }) {
   const db = leerDB();
   const jid = await resolveTarget(m, text, conn);
@@ -45,54 +48,37 @@ async function handler(m, { text, command, conn }) {
   const numero = jid.split('@')[0];
 
   if (command.startsWith('desactivar')) {
-    db.desactivados = [
-      ...new Set([...db.desactivados, jid])
-    ];
+    db.desactivados = [...new Set([...db.desactivados, jid])];
 
     db.activados = db.activados.filter(
-      x =>
-        x !== jid &&
-        x.split('@')[0].split(':')[0] !== numero.split(':')[0]
+      x => x !== jid &&
+      x.split('@')[0].split(':')[0] !== numero.split(':')[0]
     );
 
     writeJSON(DB_AMIGOS, db);
 
-    return m.reply(
-      `🛑 Conversación de Amigos desactivada para @${numero}.`
-    );
+    return m.reply(`🛑 Conversación de Amigos desactivada para @${numero}.`);
   }
 
-  db.activados = [
-    ...new Set([...db.activados, jid])
-  ];
+  db.activados = [...new Set([...db.activados, jid])];
 
   db.desactivados = db.desactivados.filter(
-    x =>
-      x !== jid &&
-      x.split('@')[0].split(':')[0] !== numero.split(':')[0]
+    x => x !== jid &&
+    x.split('@')[0].split(':')[0] !== numero.split(':')[0]
   );
 
   writeJSON(DB_AMIGOS, db);
 
-  return m.reply(
-    `🧠 Aura está activada para @${numero}.`
-  );
+  return m.reply(`🧠 Aura está activada para @${numero}.`);
 }
 
-// Responder automáticamente en conversaciones privadas.
 handler.before = async function (m) {
   if (
     m.isGroup ||
     m.fromMe ||
     !m.text ||
     /^[.#/!]/.test(m.text)
-  ) {
-    return false;
-  }
-
-  const texto = m.text.trim();
-
-  if (!texto) return false;
+  ) return false;
 
   const db = leerDB();
 
@@ -102,37 +88,32 @@ handler.before = async function (m) {
     m.key?.remoteJidAlt
   ].filter(Boolean);
 
-  if (!matchesJid(db.activados, candidates)) {
-    return false;
-  }
+  if (!matchesJid(db.activados, candidates)) return false;
+  if (matchesJid(db.desactivados, candidates)) return false;
 
-  if (matchesJid(db.desactivados, candidates)) {
-    return false;
-  }
+  const empresa = readJSON(DB_EMPRESA, { clientes: [] });
 
-  const empresa = readJSON(DB_EMPRESA, {
-    clientes: []
-  });
-
-  if (matchesJid(empresa.clientes, candidates)) {
-    return false;
-  }
+  if (matchesJid(empresa.clientes, candidates)) return false;
 
   const memoria = leerMemoria();
   const historial = cleanHistory(memoria[m.chat]);
+  const texto = m.text.trim();
+
+  // Recuperar y actualizar los recuerdos de esta persona.
+  rememberFromMessage('amigos', m.chat, texto);
+
+  const recuerdos = formatMemories('amigos', m.chat);
 
   const system = `Eres Aura, una amiga virtual conversacional, cálida, espontánea y respetuosa.
 
-Hablas en español natural y adaptas tu tono a la persona.
-Comprendes el contexto de la conversación y utilizas el historial para mantener la continuidad.
-No repitas saludos, preguntas ni frases innecesariamente.
-Responde al mensaje concreto y no cambies de tema sin motivo.
-Si la persona está triste, escucha con empatía y sin juzgar.
+Hablas en español natural y adaptas el tono a la persona.
+No repitas saludos ni frases; responde al mensaje concreto y recuerda el contexto del historial.
+Si la persona está triste, escucha con empatía sin juzgar.
 No inventes hechos, promesas ni recuerdos.
-Si no sabes algo, dilo con honestidad.
-Responde normalmente en 1 a 4 frases.
-No digas que eres una IA salvo que te pregunten.
-No agregues firmas ni etiquetas al final.`;
+Responde normalmente en 1 a 4 frases, sin decir que eres una IA salvo que te pregunten.
+No agregues firmas ni etiquetas al final.
+
+${recuerdos}`;
 
   let result;
 
@@ -144,12 +125,8 @@ No agregues firmas ni etiquetas al final.`;
       maxTokens: 350,
       temperature: 0.85
     });
-  } catch (error) {
-    console.error(
-      '[AMIGOS] Error al consultar IA:',
-      error.message
-    );
-
+  } catch (e) {
+    console.error('[AMIGOS] Error al consultar IA:', e.message);
     result = { text: null };
   }
 
@@ -161,17 +138,11 @@ No agregues firmas ni etiquetas al final.`;
       historial
     });
 
-  // Evita repetir exactamente la respuesta anterior.
-  const ultimaRespuesta = [...historial]
-    .reverse()
-    .find(item =>
-      /^(Aura|assistant)$/i.test(String(item.rol || ''))
-    );
-
   if (
-    ultimaRespuesta &&
+    historial.length &&
+    historial.at(-1)?.texto &&
     respuesta.toLowerCase() ===
-    String(ultimaRespuesta.texto || '').toLowerCase()
+    String(historial.at(-1).texto).toLowerCase()
   ) {
     respuesta = respuestaRespaldo({
       texto,
@@ -180,30 +151,25 @@ No agregues firmas ni etiquetas al final.`;
     });
   }
 
-  // Guarda el mensaje de la persona y la respuesta de Aura.
-  let nuevoHistorial = appendHistory(
+  const actualizado = appendHistory(
     historial,
     'Persona',
     texto
   );
 
-  nuevoHistorial = appendHistory(
-    nuevoHistorial,
+  const finalHistory = appendHistory(
+    actualizado,
     'Aura',
     respuesta
   );
 
-  memoria[m.chat] = nuevoHistorial;
-
+  memoria[m.chat] = finalHistory;
   writeJSON(MEMORIA, memoria);
 
   try {
     await m.reply(`🤖 Aura:\n${respuesta}`);
-  } catch (error) {
-    console.error(
-      '[AMIGOS] No se pudo enviar respuesta:',
-      error.message
-    );
+  } catch (e) {
+    console.error('[AMIGOS] No se pudo enviar respuesta:', e.message);
   }
 
   return true;
