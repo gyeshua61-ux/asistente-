@@ -16,6 +16,54 @@ let reinicioProgramado = false;
 
 const plugins = {};
 
+// PROTEGER LOS RECUERDOS AL LIMPIAR LA SESIÓN.
+function limpiarSesionWhatsApp() {
+    try {
+        if (!fs.existsSync(AUTH_DIR)) {
+            console.log('⚠️ No existe la carpeta de sesión.');
+            return;
+        }
+
+        const archivos = fs.readdirSync(AUTH_DIR);
+
+        for (const archivo of archivos) {
+            // NUNCA BORRAR LOS RECUERDOS DE AURA.
+            if (archivo === 'aura_memory') {
+                console.log('🧠 Memoria de Aura protegida.');
+                continue;
+            }
+
+            const ruta = path.join(AUTH_DIR, archivo);
+
+            const stat = fs.lstatSync(ruta);
+
+            // Solo eliminar archivos de sesión.
+            // No borrar carpetas desconocidas.
+            if (stat.isFile() || stat.isSymbolicLink()) {
+                fs.rmSync(ruta, { force: true });
+
+                console.log(
+                    `🧹 Archivo de sesión eliminado: ${archivo}`
+                );
+            } else {
+                console.log(
+                    `🛡️ Carpeta conservada: ${archivo}`
+                );
+            }
+        }
+
+        console.log(
+            '✅ Limpieza de sesión terminada. Memoria protegida.'
+        );
+
+    } catch (error) {
+        console.log(
+            '❌ Error limpiando sesión:',
+            error.message
+        );
+    }
+}
+
 // ESCUDO GLOBAL
 process.on('unhandledRejection', (reason) => {
     if (
@@ -204,7 +252,6 @@ async function procesarMensaje(msg, downloadMediaMessage) {
     // EJECUTAR PLUGINS BEFORE
     for (const [name, plugin] of Object.entries(plugins)) {
 
-        // DIAGNÓSTICO DE PLUGINS
         console.log(
             `[DEBUG] Plugin: ${name} | Chat: ${m.chat} | Sender: ${m.sender} | fromMe: ${m.fromMe}`
         );
@@ -458,21 +505,7 @@ async function startBot() {
                     '⚠️ Sesión rechazada. Se necesita una sesión nueva.'
                 );
 
-                try {
-                    fs.rmSync(AUTH_DIR, {
-                        recursive: true,
-                        force: true
-                    });
-
-                    console.log(
-                        '🧹 Credenciales anteriores eliminadas.'
-                    );
-                } catch (error) {
-                    console.log(
-                        '❌ Error limpiando sesión:',
-                        error.message
-                    );
-                }
+                limpiarSesionWhatsApp();
 
                 if (intentosFallidos >= 5) {
                     console.log(
@@ -584,4 +617,3 @@ startBot().catch(error => {
         error
     );
 });
-                
