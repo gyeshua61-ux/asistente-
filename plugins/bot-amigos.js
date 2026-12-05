@@ -1,4 +1,3 @@
-// plugins/bot-amigos.js
 'use strict';
 
 const path = require('path');
@@ -99,9 +98,10 @@ handler.before = async function (m) {
   const historial = cleanHistory(memoria[m.chat]);
   const texto = m.text.trim();
 
-  // Recuperar y actualizar los recuerdos de esta persona.
+  // Guardar nuevos recuerdos.
   rememberFromMessage('amigos', m.chat, texto);
 
+  // Recuperar recuerdos existentes.
   const recuerdos = formatMemories('amigos', m.chat);
 
   const system = `Eres Aura, una amiga virtual conversacional, cálida, espontánea y respetuosa.
@@ -130,13 +130,17 @@ ${recuerdos}`;
     result = { text: null };
   }
 
-  let respuesta =
-    result?.text?.trim() ||
-    respuestaRespaldo({
+  let respuesta = result?.text?.trim();
+
+  // Respaldo local si Gemini y Groq no responden.
+  if (!respuesta) {
+    respuesta = respuestaRespaldo({
       texto,
       tipo: 'amigos',
-      historial
+      historial,
+      recuerdos
     });
+  }
 
   if (
     historial.length &&
@@ -147,7 +151,8 @@ ${recuerdos}`;
     respuesta = respuestaRespaldo({
       texto,
       tipo: 'amigos',
-      historial
+      historial,
+      recuerdos
     });
   }
 
@@ -178,3 +183,4 @@ ${recuerdos}`;
 handler.command = /^(activar-amigos?|desactivar-amigos?)$/i;
 
 module.exports = handler;
+      
