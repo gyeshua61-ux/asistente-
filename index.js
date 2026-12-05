@@ -203,6 +203,12 @@ async function procesarMensaje(msg, downloadMediaMessage) {
 
     // EJECUTAR PLUGINS BEFORE
     for (const [name, plugin] of Object.entries(plugins)) {
+
+        // DIAGNÓSTICO DE PLUGINS
+        console.log(
+            `[DEBUG] Plugin: ${name} | Chat: ${m.chat} | Sender: ${m.sender} | fromMe: ${m.fromMe}`
+        );
+
         if (typeof plugin.before !== 'function') {
             continue;
         }
@@ -217,6 +223,10 @@ async function procesarMensaje(msg, downloadMediaMessage) {
                 command,
                 usedPrefix: '.'
             });
+
+            console.log(
+                `[DEBUG] Resultado ${name}: ${detener === true ? 'detuvo el mensaje' : 'continuar'}`
+            );
 
             if (detener === true) {
                 return;
@@ -379,7 +389,6 @@ async function startBot() {
         }
 
         // CÓDIGO DE VINCULACIÓN
-        // Esperar el evento QR: no solicitarlo antes.
         if (
             qr &&
             !state.creds.registered &&
@@ -575,4 +584,4 @@ startBot().catch(error => {
         error
     );
 });
-        
+                
