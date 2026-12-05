@@ -2,7 +2,6 @@
 'use strict';
 
 const path = require('path');
-
 const { askAI } = require('../utils/ai');
 const { respuestaRespaldo } = require('../utils/fallback-dictionary');
 
@@ -15,6 +14,11 @@ const {
   cleanHistory,
   appendHistory
 } = require('../utils/conversation-utils');
+
+const {
+  rememberFromMessage,
+  formatMemories
+} = require('../utils/ai-memory');
 
 const DB = path.join(ROOT, 'db_empresa.json');
 const MEMORIA = path.join(ROOT, 'memoria_empresa.json');
@@ -29,7 +33,6 @@ const leerDB = () => {
 
 const leerMemoria = () => readJSON(MEMORIA, {});
 
-// Activar o desactivar atención de Aura Empresa.
 async function handler(m, { text, command, conn }) {
   const db = leerDB();
   const jid = await resolveTarget(m, text, conn);
@@ -44,43 +47,29 @@ async function handler(m, { text, command, conn }) {
 
   if (command === 'desactivar-empresa') {
     db.clientes = db.clientes.filter(
-      x =>
-        x !== jid &&
-        x.split('@')[0].split(':')[0] !== numero.split(':')[0]
+      x => x !== jid &&
+      x.split('@')[0].split(':')[0] !== numero.split(':')[0]
     );
 
     writeJSON(DB, db);
 
-    return m.reply(
-      `🛑 Atención de Aura desactivada para @${numero}.`
-    );
+    return m.reply(`🛑 Atención de Aura desactivada para @${numero}.`);
   }
 
-  db.clientes = [
-    ...new Set([...db.clientes, jid])
-  ];
+  db.clientes = [...new Set([...db.clientes, jid])];
 
   writeJSON(DB, db);
 
-  return m.reply(
-    `💼 Atención de Aura activada para @${numero}.`
-  );
+  return m.reply(`💼 Atención de Aura activada para @${numero}.`);
 }
 
-// Responder automáticamente a clientes en privado.
 handler.before = async function (m) {
   if (
     m.isGroup ||
     m.fromMe ||
     !m.text ||
     /^[.#/!]/.test(m.text)
-  ) {
-    return false;
-  }
-
-  const texto = m.text.trim();
-
-  if (!texto) return false;
+  ) return false;
 
   const db = leerDB();
 
@@ -90,27 +79,31 @@ handler.before = async function (m) {
     m.key?.remoteJidAlt
   ].filter(Boolean);
 
-  if (!matchesJid(db.clientes, candidates)) {
-    return false;
-  }
+  if (!matchesJid(db.clientes, candidates)) return false;
 
   const memoria = leerMemoria();
   const historial = cleanHistory(memoria[m.chat]);
+  const texto = m.text.trim();
+
+  // Recuperar y actualizar los recuerdos del cliente.
+  rememberFromMessage('empresa', m.chat, texto);
+
+  const recuerdos = formatMemories('empresa', m.chat);
 
   const system = `Eres Aura, un asistente virtual de atención al cliente.
 
 Tu comunicación debe ser profesional, amable, clara y neutral.
 Utiliza español correcto y natural.
-Comprende el contexto de la conversación y utiliza el historial para mantener la continuidad.
 Responde directamente a las preguntas del cliente.
-Ofrece información útil sobre productos y servicios sin inventar precios, características, condiciones ni disponibilidad.
-Si no conoces una información, indícalo con honestidad y ofrece orientación.
+Ofrece información útil sobre productos y servicios sin inventar precios, características ni disponibilidad.
+Si no conoces una información, indícalo con honestidad.
 No presiones al cliente para comprar.
-Evita repetir preguntas cuando el cliente ya proporcionó esa información.
 Evita exceso de emojis, bromas y expresiones demasiado informales.
 Responde de manera breve y organizada.
 No digas que eres una IA salvo que te pregunten.
-No agregues firmas ni etiquetas al final.`;
+No agregues firmas ni etiquetas al final.
+
+${recuerdos}`;
 
   let result;
 
@@ -122,16 +115,12 @@ No agregues firmas ni etiquetas al final.`;
       maxTokens: 400,
       temperature: 0.55
     });
-  } catch (error) {
-    console.error(
-      '[EMPRESA] Error al consultar IA:',
-      error.message
-    );
-
+  } catch (e) {
+    console.error('[EMPRESA] Error al consultar IA:', e.message);
     result = { text: null };
   }
 
-  let respuesta =
+  const respuesta =
     result?.text?.trim() ||
     respuestaRespaldo({
       texto,
@@ -139,49 +128,25 @@ No agregues firmas ni etiquetas al final.`;
       historial
     });
 
-  // Evita repetir exactamente la respuesta anterior.
-  const ultimaRespuesta = [...historial]
-    .reverse()
-    .find(item =>
-      /^(Aura|assistant)$/i.test(String(item.rol || ''))
-    );
-
-  if (
-    ultimaRespuesta &&
-    respuesta.toLowerCase() ===
-    String(ultimaRespuesta.texto || '').toLowerCase()
-  ) {
-    respuesta = respuestaRespaldo({
-      texto,
-      tipo: 'empresa',
-      historial
-    });
-  }
-
-  // Guarda el mensaje del cliente y la respuesta de Aura.
-  let nuevoHistorial = appendHistory(
+  const actualizado = appendHistory(
     historial,
     'Cliente',
     texto
   );
 
-  nuevoHistorial = appendHistory(
-    nuevoHistorial,
+  const finalHistory = appendHistory(
+    actualizado,
     'Aura',
     respuesta
   );
 
-  memoria[m.chat] = nuevoHistorial;
-
+  memoria[m.chat] = finalHistory;
   writeJSON(MEMORIA, memoria);
 
   try {
     await m.reply(`🤖 Aura:\n${respuesta}`);
-  } catch (error) {
-    console.error(
-      '[EMPRESA] No se pudo enviar respuesta:',
-      error.message
-    );
+  } catch (e) {
+    console.error('[EMPRESA] No se pudo enviar respuesta:', e.message);
   }
 
   return true;
