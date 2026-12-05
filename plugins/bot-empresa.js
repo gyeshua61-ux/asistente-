@@ -1,12 +1,8 @@
 'use strict';
 
-// plugins/bot-empresa.js
-
 const path = require('path');
-
 const { askAI } = require('../utils/ai');
 const { respuestaRespaldo } = require('../utils/fallback-dictionary');
-
 const {
   ROOT,
   readJSON,
@@ -19,23 +15,16 @@ const {
 const DB = path.join(ROOT, 'db_empresa.json');
 const MEMORIA = path.join(ROOT, 'memoria_empresa.json');
 
-function leerDB() {
-  const db = readJSON(DB, {});
-
+const leerDB = () => {
+  const d = readJSON(DB, {});
   return {
-    ...db,
-    clientes: Array.isArray(db.clientes)
-      ? db.clientes
-      : []
+    clientes: Array.isArray(d.clientes) ? d.clientes : []
   };
-}
+};
 
-function leerMemoria() {
-  return readJSON(MEMORIA, {});
-}
+const leerMemoria = () => readJSON(MEMORIA, {});
 
-// Activar o desactivar la atención empresarial.
-async function handler(m, { conn, text, command }) {
+async function handler(m, { text, command, conn }) {
   const db = leerDB();
   const jid = await resolveTarget(m, text, conn);
 
@@ -47,77 +36,54 @@ async function handler(m, { conn, text, command }) {
 
   const numero = jid.split('@')[0];
 
-  if (command.startsWith('desactivar')) {
+  if (command === 'desactivar-empresa') {
     db.clientes = db.clientes.filter(
-      x =>
-        x !== jid &&
-        x.split('@')[0].split(':')[0] !==
-        numero.split(':')[0]
+      x => x !== jid &&
+      x.split('@')[0].split(':')[0] !== numero.split(':')[0]
     );
 
     writeJSON(DB, db);
-
-    return m.reply(
-      `🛑 Atención Empresa desactivada para @${numero}.`
-    );
+    return m.reply(`🛑 Atención de Aura desactivada para @${numero}.`);
   }
 
-  db.clientes = [
-    ...new Set([...db.clientes, jid])
-  ];
-
+  db.clientes = [...new Set([...db.clientes, jid])];
   writeJSON(DB, db);
 
-  return m.reply(
-    `💼 Atención Empresa activada para @${numero}. Aura atenderá con tono profesional.`
-  );
+  return m.reply(`💼 Atención de Aura activada para @${numero}.`);
 }
 
-// Sistema de respuestas de Empresa.
 handler.before = async function (m) {
   if (
     m.isGroup ||
     m.fromMe ||
     !m.text ||
     /^[.#/!]/.test(m.text)
-  ) {
-    return false;
-  }
+  ) return false;
 
+  const db = leerDB();
   const candidates = [
     m.sender,
     m.chat,
     m.key?.remoteJidAlt
   ].filter(Boolean);
 
-  const db = leerDB();
-
-  if (!matchesJid(db.clientes, candidates)) {
-    return false;
-  }
+  if (!matchesJid(db.clientes, candidates)) return false;
 
   const memoria = leerMemoria();
   const historial = cleanHistory(memoria[m.chat]);
   const texto = m.text.trim();
 
-  const system = `Eres Aura, una asistente virtual profesional de atención al cliente.
-
-Tu trabajo es atender clientes de manera cordial, inteligente, clara y resolutiva.
-
-REGLAS:
-- Responde siempre en español natural.
-- Mantén un tono profesional y amable.
-- Comprende primero lo que el cliente necesita.
-- No repitas saludos en cada mensaje.
-- Recuerda el contexto de la conversación.
-- Si faltan datos, haz una sola pregunta concreta.
-- Atiende quejas con empatía y busca una solución.
-- Nunca inventes precios, inventario, horarios, políticas o tiempos de entrega.
-- Si no conoces un dato de la empresa, explica que debe confirmarse.
-- No respondas con frases genéricas si puedes contestar directamente.
-- No agregues firmas ni etiquetas al final.
-
-Responde de forma breve, útil y natural.`;
+  const system = `Eres Aura, un asistente virtual de atención al cliente.
+Tu comunicación debe ser profesional, amable, clara y neutral.
+Utiliza español correcto y natural.
+Responde directamente a las preguntas del cliente.
+Ofrece información útil sobre productos y servicios sin inventar precios, características ni disponibilidad.
+Si no conoces una información, indícalo con honestidad.
+No presiones al cliente para comprar.
+Evita exceso de emojis, bromas y expresiones demasiado informales.
+Responde de manera breve y organizada.
+No digas que eres una IA salvo que te pregunten.
+No agregues firmas ni etiquetas al final.`;
 
   let result;
 
@@ -129,12 +95,8 @@ Responde de forma breve, útil y natural.`;
       maxTokens: 400,
       temperature: 0.55
     });
-  } catch (error) {
-    console.error(
-      '[EMPRESA] Error al consultar IA:',
-      error.message
-    );
-
+  } catch (e) {
+    console.error('[EMPRESA] Error al consultar IA:', e.message);
     result = { text: null };
   }
 
@@ -146,34 +108,21 @@ Responde de forma breve, útil y natural.`;
       historial
     });
 
-  historial.push({
-    rol: 'Cliente',
-    texto
-  });
-
-  historial.push({
-    rol: 'Aura',
-    texto: respuesta
-  });
+  historial.push({ rol: 'Cliente', texto });
+  historial.push({ rol: 'Aura', texto: respuesta });
 
   memoria[m.chat] = historial.slice(-20);
-
   writeJSON(MEMORIA, memoria);
 
   try {
-    await m.reply(respuesta);
-  } catch (error) {
-    console.error(
-      '[EMPRESA] No se pudo enviar respuesta:',
-      error.message
-    );
+    await m.reply(`🤖 Aura:\n${respuesta}`);
+  } catch (e) {
+    console.error('[EMPRESA] No se pudo enviar respuesta:', e.message);
   }
 
   return true;
 };
 
-// Comandos exclusivos para evitar conflictos con otros plugins.
-handler.command =
-  /^(activar-empresa|desactivar-empresa)$/i;
+handler.command = /^(activar-empresa|desactivar-empresa)$/i;
 
 module.exports = handler;
