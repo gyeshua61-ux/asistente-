@@ -4,6 +4,18 @@ const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
 
+// CONFIGURACIÓN
+const PHONE_NUMBER = (process.env.PHONE_NUMBER || '')
+    .replace(/[^0-9]/g, '');
+
+const AUTH_DIR = path.join(__dirname, 'auth_info');
+
+let sock = null;
+let intentosFallidos = 0;
+let reinicioProgramado = false;
+
+const plugins = {};
+
 // ESCUDO GLOBAL
 process.on('unhandledRejection', (reason) => {
     if (
@@ -23,16 +35,6 @@ process.on('uncaughtException', (err) => {
 
     console.log('⚠️ Excepción no capturada:', err);
 });
-
-// CONFIGURACIÓN
-const PHONE_NUMBER = (process.env.PHONE_NUMBER || '')
-    .replace(/[^0-9]/g, '');
-
-let sock = null;
-let intentosFallidos = 0;
-let reinicioProgramado = false;
-
-const plugins = {};
 
 // CARGAR PLUGINS
 function cargarPlugins() {
@@ -300,10 +302,8 @@ async function startBot() {
 
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    const authDir = path.join(__dirname, 'auth_info');
-
-    if (!fs.existsSync(authDir)) {
-        fs.mkdirSync(authDir, { recursive: true });
+    if (!fs.existsSync(AUTH_DIR)) {
+        fs.mkdirSync(AUTH_DIR, { recursive: true });
     }
 
     const {
@@ -326,12 +326,13 @@ async function startBot() {
         pino({ level: 'silent' })
     );
 
+    // SESIÓN
     const {
         state,
         saveCreds
-    } = await useMultiFileAuthState(authDir);
+    } = await useMultiFileAuthState(AUTH_DIR);
 
-    // OBTENER VERSIÓN DE WHATSAPP
+    // VERSIÓN DE WHATSAPP
     let version;
 
     try {
@@ -345,7 +346,8 @@ async function startBot() {
         version = [2, 3000, 1056616254];
     }
 
-    sock = makeWASocket({
+    // CREAR SOCKET
+    const currentSock = makeWASocket({
         version,
         auth: state,
         logger: pino({ level: 'silent' }),
@@ -357,14 +359,15 @@ async function startBot() {
         shouldSyncHistoryMessage: () => false
     });
 
-    global.sock = sock;
+    sock = currentSock;
+    global.sock = currentSock;
 
-    sock.ev.on('creds.update', saveCreds);
+    currentSock.ev.on('creds.update', saveCreds);
 
     let pairingCodeRequested = false;
 
-    // CONEXIÓN
-    sock.ev.on('connection.update', async (update) => {
+    // EVENTOS DE CONEXIÓN
+    currentSock.ev.on('connection.update', async (update) => {
         const {
             connection,
             lastDisconnect,
@@ -376,8 +379,9 @@ async function startBot() {
         }
 
         // CÓDIGO DE VINCULACIÓN
+        // Esperar el evento QR: no solicitarlo antes.
         if (
-            (connection === 'connecting' || qr) &&
+            qr &&
             !state.creds.registered &&
             !pairingCodeRequested
         ) {
@@ -394,14 +398,7 @@ async function startBot() {
                     '⏳ Generando código de vinculación...'
                 );
 
-                // Esperar a que el socket esté preparado
-                await new Promise(resolve => setTimeout(resolve, 3000));
-
-                if (!sock || state.creds.registered) {
-                    return;
-                }
-
-                const code = await sock.requestPairingCode(
+                const code = await currentSock.requestPairingCode(
                     PHONE_NUMBER
                 );
 
@@ -444,38 +441,71 @@ async function startBot() {
 
             pairingCodeRequested = false;
 
+            // 401: SESIÓN RECHAZADA
             if (statusCode === DisconnectReason.loggedOut) {
+                intentosFallidos++;
+
                 console.log(
-                    '⚠️ WhatsApp cerró la sesión. Se necesita vincular nuevamente.'
+                    '⚠️ Sesión rechazada. Se necesita una sesión nueva.'
                 );
 
-                // No borrar la sesión automáticamente.
-                programarReconexion(20000);
+                try {
+                    fs.rmSync(AUTH_DIR, {
+                        recursive: true,
+                        force: true
+                    });
 
-            } else if (statusCode === 515) {
-                programarReconexion(3000);
-
-            } else {
-                intentosFallidos++;
+                    console.log(
+                        '🧹 Credenciales anteriores eliminadas.'
+                    );
+                } catch (error) {
+                    console.log(
+                        '❌ Error limpiando sesión:',
+                        error.message
+                    );
+                }
 
                 if (intentosFallidos >= 5) {
                     console.log(
-                        '🛑 Se alcanzó el límite de reconexiones.'
+                        '🛑 Demasiados intentos. Revisa la conexión.'
                     );
                     return;
                 }
 
+                programarReconexion(5000);
+                return;
+            }
+
+            // 515: REINICIO SOLICITADO
+            if (statusCode === DisconnectReason.restartRequired) {
                 console.log(
-                    `🔄 Intento de reconexión ${intentosFallidos}/5`
+                    '🔄 WhatsApp solicita reiniciar la conexión.'
                 );
 
-                programarReconexion(15000);
+                programarReconexion(3000);
+                return;
             }
+
+            // OTROS ERRORES
+            intentosFallidos++;
+
+            if (intentosFallidos >= 5) {
+                console.log(
+                    '🛑 Se alcanzó el límite de reconexiones.'
+                );
+                return;
+            }
+
+            console.log(
+                `🔄 Intento de reconexión ${intentosFallidos}/5`
+            );
+
+            programarReconexion(15000);
         }
     });
 
     // BIENVENIDAS A GRUPOS
-    sock.ev.on(
+    currentSock.ev.on(
         'group-participants.update',
         async (update) => {
             try {
@@ -497,7 +527,7 @@ async function startBot() {
 
                         try {
                             await plugin.bienvenida(
-                                sock,
+                                currentSock,
                                 id,
                                 user
                             );
@@ -519,7 +549,7 @@ async function startBot() {
     );
 
     // RECIBIR MENSAJES
-    sock.ev.on('messages.upsert', async (upsert) => {
+    currentSock.ev.on('messages.upsert', async (upsert) => {
         if (upsert.type !== 'notify') return;
 
         for (const msg of upsert.messages || []) {
@@ -545,4 +575,4 @@ startBot().catch(error => {
         error
     );
 });
-                
+        
