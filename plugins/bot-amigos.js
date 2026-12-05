@@ -1,4 +1,3 @@
-// plugins/bot-amigos.js
 'use strict';
 
 const path = require('path');
@@ -45,7 +44,6 @@ async function handler(m, { text, command, conn }) {
       x => x !== jid &&
       x.split('@')[0].split(':')[0] !== numero.split(':')[0]
     );
-
     writeJSON(DB_AMIGOS, db);
     return m.reply(`🛑 Conversación de Amigos desactivada para @${numero}.`);
   }
@@ -57,7 +55,7 @@ async function handler(m, { text, command, conn }) {
   );
 
   writeJSON(DB_AMIGOS, db);
-  return m.reply(`🧠 Aura Amigos está activada para @${numero}.`);
+  return m.reply(`🧠 Aura está activada para @${numero}.`);
 }
 
 handler.before = async function (m) {
@@ -78,9 +76,7 @@ handler.before = async function (m) {
   if (!matchesJid(db.activados, candidates)) return false;
   if (matchesJid(db.desactivados, candidates)) return false;
 
-  // Evita que Amigos responda a clientes registrados en Empresa.
   const empresa = readJSON(DB_EMPRESA, { clientes: [] });
-
   if (matchesJid(empresa.clientes, candidates)) return false;
 
   const memoria = leerMemoria();
@@ -138,7 +134,7 @@ No agregues firmas ni etiquetas al final.`;
   writeJSON(MEMORIA, memoria);
 
   try {
-    await m.reply(respuesta);
+    await m.reply(`🤖 Aura:\n${respuesta}`);
   } catch (e) {
     console.error('[AMIGOS] No se pudo enviar respuesta:', e.message);
   }
@@ -149,5 +145,4 @@ No agregues firmas ni etiquetas al final.`;
 handler.command = /^(activar-amigos?|desactivar-amigos?)$/i;
 
 module.exports = handler;
-
-        
+      
