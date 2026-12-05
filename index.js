@@ -1,4 +1,3 @@
-// index.js
 'use strict';
 
 const pino = require('pino');
@@ -25,10 +24,13 @@ process.on('uncaughtException', (err) => {
     console.log('⚠️ Excepción no capturada:', err);
 });
 
-const PHONE_NUMBER = process.env.PHONE_NUMBER || '';
+// CONFIGURACIÓN
+const PHONE_NUMBER = (process.env.PHONE_NUMBER || '')
+    .replace(/[^0-9]/g, '');
 
 let sock = null;
 let intentosFallidos = 0;
+let reinicioProgramado = false;
 
 const plugins = {};
 
@@ -206,7 +208,10 @@ async function procesarMensaje(msg, downloadMediaMessage) {
         try {
             const detener = await plugin.before(m, {
                 conn: sock,
-                text: text.replace(/^[.#/!][a-zA-Z0-9_+-]+\s*/i, ''),
+                text: text.replace(
+                    /^[.#/!][a-zA-Z0-9_+-]+\s*/i,
+                    ''
+                ),
                 command,
                 usedPrefix: '.'
             });
@@ -214,7 +219,6 @@ async function procesarMensaje(msg, downloadMediaMessage) {
             if (detener === true) {
                 return;
             }
-
         } catch (error) {
             console.log(
                 'Error before ' + name + ': ' + error.message
@@ -257,9 +261,27 @@ async function procesarMensaje(msg, downloadMediaMessage) {
     }
 }
 
+// PROGRAMAR RECONEXIÓN
+function programarReconexion(delay) {
+    if (reinicioProgramado) return;
+
+    reinicioProgramado = true;
+
+    setTimeout(() => {
+        reinicioProgramado = false;
+
+        startBot().catch(error => {
+            console.error(
+                '❌ Error reiniciando Aura:',
+                error
+            );
+        });
+    }, delay);
+}
+
 // INICIAR WHATSAPP
 async function startBot() {
-    if (intentosFallidos >= 3) {
+    if (intentosFallidos >= 5) {
         console.log('🛑 BOT DETENIDO POR SEGURIDAD.');
         return;
     }
@@ -278,8 +300,10 @@ async function startBot() {
 
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    if (!fs.existsSync('./auth_info')) {
-        fs.mkdirSync('./auth_info', { recursive: true });
+    const authDir = path.join(__dirname, 'auth_info');
+
+    if (!fs.existsSync(authDir)) {
+        fs.mkdirSync(authDir, { recursive: true });
     }
 
     const {
@@ -305,7 +329,7 @@ async function startBot() {
     const {
         state,
         saveCreds
-    } = await useMultiFileAuthState('auth_info');
+    } = await useMultiFileAuthState(authDir);
 
     // OBTENER VERSIÓN DE WHATSAPP
     let version;
@@ -353,19 +377,14 @@ async function startBot() {
 
         // CÓDIGO DE VINCULACIÓN
         if (
-            qr &&
+            (connection === 'connecting' || qr) &&
             !state.creds.registered &&
             !pairingCodeRequested
         ) {
             pairingCodeRequested = true;
 
             try {
-                const cleanNumber = PHONE_NUMBER.replace(
-                    /[^0-9]/g,
-                    ''
-                );
-
-                if (!cleanNumber) {
+                if (!PHONE_NUMBER) {
                     throw new Error(
                         'Falta configurar PHONE_NUMBER en Railway.'
                     );
@@ -375,15 +394,21 @@ async function startBot() {
                     '⏳ Generando código de vinculación...'
                 );
 
+                // Esperar a que el socket esté preparado
+                await new Promise(resolve => setTimeout(resolve, 3000));
+
+                if (!sock || state.creds.registered) {
+                    return;
+                }
+
                 const code = await sock.requestPairingCode(
-                    cleanNumber
+                    PHONE_NUMBER
                 );
 
                 console.log('🔑 TU CÓDIGO ES:', code);
 
             } catch (error) {
                 pairingCodeRequested = false;
-                intentosFallidos++;
 
                 console.log(
                     '❌ Error pidiendo código:',
@@ -407,30 +432,44 @@ async function startBot() {
             const statusCode =
                 lastDisconnect?.error?.output?.statusCode;
 
-            if (statusCode === DisconnectReason.loggedOut) {
-                try {
-                    fs.rmSync('./auth_info', {
-                        recursive: true,
-                        force: true
-                    });
-                } catch (error) {}
+            console.log(
+                '❌ Motivo de desconexión:',
+                lastDisconnect?.error?.message || 'Desconocido'
+            );
 
-                setTimeout(() => startBot(), 20000);
+            console.log(
+                '❌ Código de desconexión:',
+                statusCode || 'No disponible'
+            );
+
+            pairingCodeRequested = false;
+
+            if (statusCode === DisconnectReason.loggedOut) {
+                console.log(
+                    '⚠️ WhatsApp cerró la sesión. Se necesita vincular nuevamente.'
+                );
+
+                // No borrar la sesión automáticamente.
+                programarReconexion(20000);
 
             } else if (statusCode === 515) {
-                setTimeout(() => startBot(), 3000);
+                programarReconexion(3000);
 
             } else {
                 intentosFallidos++;
 
-                if (intentosFallidos >= 3) {
+                if (intentosFallidos >= 5) {
                     console.log(
                         '🛑 Se alcanzó el límite de reconexiones.'
                     );
                     return;
                 }
 
-                setTimeout(() => startBot(), 15000);
+                console.log(
+                    `🔄 Intento de reconexión ${intentosFallidos}/5`
+                );
+
+                programarReconexion(15000);
             }
         }
     });
@@ -470,7 +509,6 @@ async function startBot() {
                         }
                     }
                 }
-
             } catch (error) {
                 console.log(
                     'Error group-participants:',
@@ -507,4 +545,4 @@ startBot().catch(error => {
         error
     );
 });
-        
+                
