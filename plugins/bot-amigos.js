@@ -35,18 +35,13 @@ let handler = async (m, { text, command, usedPrefix, conn }) => {
     let targetJid = null;
     let nombreMostrar = '';
 
-    // 🔥 1. Si mencionan a alguien en un grupo (@usuario)
     if (m.mentionedJid && m.mentionedJid[0]) {
         targetJid = m.mentionedJid[0];
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } 
-    // 🔥 2. Si citan (responden) a un mensaje
-    else if (m.quoted && m.quoted.sender) {
+    } else if (m.quoted && m.quoted.sender) {
         targetJid = m.quoted.sender;
         nombreMostrar = `@${targetJid.split('@')[0]}`;
-    } 
-    // 🔥 3. Si escriben un número
-    else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
+    } else if (text && /^\d+$/.test(text.replace(/[\s\+\-\[\]]/g, ''))) {
         let numero = text.replace(/\D/g, '');
         try {
             const [result] = await conn.onWhatsApp(numero);
@@ -67,7 +62,16 @@ let handler = async (m, { text, command, usedPrefix, conn }) => {
 
     let memoria = leerMemoria();
 
-    if (command.includes('activar')) {
+    // 🔥 CORRECCIÓN AQUÍ: Evaluar 'desactivar' PRIMERO y usar startsWith
+    if (command.startsWith('desactivar')) {
+        if (!dbAmigos.desactivados.includes(targetJid)) dbAmigos.desactivados.push(targetJid);
+        const numTarget = targetJid.split('@')[0].split(':')[0];
+        dbAmigos.activados = dbAmigos.activados.filter(c => c !== targetJid && c.split('@')[0].split(':')[0] !== numTarget);
+        guardarDBAmigos(dbAmigos);
+        return m.reply(`🛑 *Módulo de Conversación Desactivado* para ${nombreMostrar}. El bot lo ignorará.`);
+    }
+
+    if (command.startsWith('activar')) {
         if (!dbAmigos.activados.includes(targetJid)) dbAmigos.activados.push(targetJid);
         dbAmigos.desactivados = dbAmigos.desactivados.filter(c => c !== targetJid);
         
@@ -80,14 +84,6 @@ let handler = async (m, { text, command, usedPrefix, conn }) => {
             guardarMemoria(memoria);
         }
         return m.reply(`🧠 *Módulo de Conversación Activado* para ${nombreMostrar}. La IA Groq chateará de forma natural.`);
-    }
-
-    if (command.includes('desactivar')) {
-        if (!dbAmigos.desactivados.includes(targetJid)) dbAmigos.desactivados.push(targetJid);
-        const numTarget = targetJid.split('@')[0].split(':')[0];
-        dbAmigos.activados = dbAmigos.activados.filter(c => c !== targetJid && c.split('@')[0].split(':')[0] !== numTarget);
-        guardarDBAmigos(dbAmigos);
-        return m.reply(`🛑 *Módulo de Conversación Desactivado* para ${nombreMostrar}. El bot lo ignorará.`);
     }
 };
 
