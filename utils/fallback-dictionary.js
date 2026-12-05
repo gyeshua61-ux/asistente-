@@ -1,8 +1,6 @@
-// utils/fallback-dictionary.js
 'use strict';
 
-// Normaliza el texto para reconocer mensajes aunque tengan
-// mayúsculas, tildes o signos de puntuación.
+// Normaliza el texto para reconocer mensajes.
 function normalizar(texto) {
   return String(texto || '')
     .toLowerCase()
@@ -13,7 +11,7 @@ function normalizar(texto) {
     .trim();
 }
 
-// Detecta la intención principal del mensaje.
+// Detecta la intención principal.
 function detectarIntencion(texto) {
   const t = normalizar(texto);
 
@@ -227,7 +225,7 @@ const RESPUESTAS = {
   }
 };
 
-// Selecciona una respuesta intentando no repetir la última.
+// Selecciona una respuesta sin repetir las últimas.
 function elegirRespuesta(opciones, historial) {
   const lista = Array.isArray(opciones) ? opciones : [];
 
@@ -246,7 +244,6 @@ function elegirRespuesta(opciones, historial) {
 
   const candidatas = disponibles.length ? disponibles : lista;
 
-  // La selección depende del historial, sin necesitar librerías externas.
   const indice = (
     Array.isArray(historial) ? historial.length : 0
   ) % candidatas.length;
@@ -254,16 +251,69 @@ function elegirRespuesta(opciones, historial) {
   return candidatas[indice];
 }
 
-// Respuesta local cuando los proveedores de IA no están disponibles.
+// Extrae los recuerdos que recibió desde ai-memory.js.
+function obtenerRecuerdos(recuerdos) {
+  if (typeof recuerdos !== 'string' || !recuerdos.trim()) {
+    return [];
+  }
+
+  return recuerdos
+    .split('\n')
+    .map(linea => linea.replace(/^\s*-\s*/, '').trim())
+    .filter(Boolean);
+}
+
+// Respuesta local cuando Gemini y Groq no están disponibles.
 function respuestaRespaldo({
   texto,
   tipo = 'amigos',
-  historial = []
+  historial = [],
+  recuerdos = ''
 } = {}) {
   const modo = tipo === 'empresa' ? 'empresa' : 'amigos';
+  const t = normalizar(texto);
+  const datos = obtenerRecuerdos(recuerdos);
+
+  // Reconocer preguntas sobre el nombre.
+  const preguntaNombre =
+    /\b(como me llamo|cual es mi nombre|recuerdas mi nombre|sabes mi nombre)\b/.test(t);
+
+  if (preguntaNombre) {
+    const nombre = datos.find(item =>
+      /^(me llamo|mi nombre es|puedes llamarme|llamame)\s+/i.test(item)
+    );
+
+    if (nombre) {
+      const valor = nombre.replace(
+        /^(me llamo|mi nombre es|puedes llamarme|llamame)\s+/i,
+        ''
+      );
+
+      return modo === 'empresa'
+        ? `Tengo registrado que su nombre es ${valor}.`
+        : `¡Claro que sí! Te llamas ${valor}. 😊`;
+    }
+
+    return modo === 'empresa'
+      ? 'Todavía no tengo su nombre registrado. ¿Podría indicármelo?'
+      : 'Todavía no tengo tu nombre guardado. ¿Cómo te llamas? 😊';
+  }
+
+  // Reconocer preguntas generales sobre los recuerdos.
+  if (/\b(que recuerdas de mi|que sabes de mi|que tienes guardado de mi|que recuerdas sobre mi)\b/.test(t)) {
+    if (datos.length) {
+      return modo === 'empresa'
+        ? `Estos son los datos que tengo registrados:\n${datos.map(x => `• ${x}`).join('\n')}`
+        : `¡Esto es lo que recuerdo de ti! 😊\n${datos.map(x => `• ${x}`).join('\n')}`;
+    }
+
+    return modo === 'empresa'
+      ? 'Todavía no tengo información adicional registrada sobre usted.'
+      : 'Todavía no tengo recuerdos guardados sobre ti. Cuéntame algo de ti y lo recordaré.';
+  }
+
   const intencion = detectarIntencion(texto);
   const banco = RESPUESTAS[modo];
-
   const opciones = banco[intencion] || banco.conversacion;
 
   return elegirRespuesta(opciones, historial);
@@ -274,3 +324,4 @@ module.exports = {
   detectarIntencion,
   normalizar
 };
+    
