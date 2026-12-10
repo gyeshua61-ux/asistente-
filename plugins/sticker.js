@@ -1,4 +1,3 @@
-
 // plugins/sticker.js
 const fs = require('fs');
 const path = require('path');
@@ -10,9 +9,10 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { sendSoundSticker } = require('../utils/soundSticker');
 
-// Intentar usar ffmpeg-static; si falla, usar FFmpeg del sistema
+// Intentar usar ffmpeg-static; si falla, usar FFmpeg del sistema.
 try {
     const ffmpegPath = require('ffmpeg-static');
+
     if (ffmpegPath && fs.existsSync(ffmpegPath)) {
         ffmpeg.setFfmpegPath(ffmpegPath);
     }
@@ -20,14 +20,97 @@ try {
     console.log('⚠️ Usando FFmpeg del sistema');
 }
 
-let handler = async (m, { conn, text, command, usedPrefix }) => {
-    const isImage = m.message?.imageMessage || m.quoted?.mtype === 'imageMessage';
-    const isVideo = m.message?.videoMessage || m.quoted?.mtype === 'videoMessage';
-    const isSticker = m.message?.stickerMessage || m.quoted?.mtype === 'stickerMessage';
+// Comprobar que FFmpeg tenga el codificador de WebP animado.
+const checkAnimatedWebpEncoder = () => {
+    return new Promise((resolve, reject) => {
+        ffmpeg.getAvailableEncoders((error, encoders) => {
+            if (error) {
+                return reject(error);
+            }
 
-    // Descargar el mensaje actual o el mensaje citado
+            if (!encoders || !encoders.libwebp_anim) {
+                return reject(
+                    new Error(
+                        'El FFmpeg instalado no incluye el codificador libwebp_anim'
+                    )
+                );
+            }
+
+            resolve(true);
+        });
+    });
+};
+
+// Leer los bloques internos de un archivo WebP y contar sus fotogramas.
+const inspectAnimatedWebp = (buffer) => {
+    const result = {
+        valid: false,
+        hasAnimation: false,
+        frames: 0
+    };
+
+    if (
+        !Buffer.isBuffer(buffer) ||
+        buffer.length < 30 ||
+        buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+        buffer.toString('ascii', 8, 12) !== 'WEBP'
+    ) {
+        return result;
+    }
+
+    let offset = 12;
+
+    while (offset + 8 <= buffer.length) {
+        const chunkName = buffer.toString(
+            'ascii',
+            offset,
+            offset + 4
+        );
+
+        const chunkSize = buffer.readUInt32LE(offset + 4);
+        const chunkEnd = offset + 8 + chunkSize;
+
+        if (chunkEnd > buffer.length) {
+            break;
+        }
+
+        if (chunkName === 'ANIM') {
+            result.hasAnimation = true;
+        }
+
+        if (chunkName === 'ANMF') {
+            result.frames++;
+        }
+
+        offset = chunkEnd + (chunkSize % 2);
+    }
+
+    result.valid =
+        result.hasAnimation &&
+        result.frames > 1;
+
+    return result;
+};
+
+let handler = async (m, { conn, text, command, usedPrefix }) => {
+    const isImage =
+        m.message?.imageMessage ||
+        m.quoted?.mtype === 'imageMessage';
+
+    const isVideo =
+        m.message?.videoMessage ||
+        m.quoted?.mtype === 'videoMessage';
+
+    const isSticker =
+        m.message?.stickerMessage ||
+        m.quoted?.mtype === 'stickerMessage';
+
+    // Descargar el mensaje actual o el mensaje citado.
     const getBuffer = async () => {
-        const messageToDownload = m.quoted ? m.quoted.message : m.message;
+        const messageToDownload = m.quoted
+            ? m.quoted.message
+            : m.message;
+
         const messageKey = m.quoted?.key || m.key;
 
         return await downloadMediaMessage(
@@ -47,14 +130,16 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
     const getTempPath = (ext) => {
         return path.join(
             os.tmpdir(),
-            `aura_${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`
+            `aura_${Date.now()}_${Math.floor(Math.random() * 100000)}.${ext}`
         );
     };
 
     // ---------- COMANDO .s (Sticker normal) ----------
     if (command === 's') {
         if (!isImage && !isVideo) {
-            return m.reply(`⚠️ Responde a una *foto* o *video* con *${usedPrefix}s*`);
+            return m.reply(
+                `⚠️ Responde a una *foto* o *video* con *${usedPrefix}s*`
+            );
         }
 
         try {
@@ -78,17 +163,24 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         }
     }
 
-    // ---------- COMANDO .s+a (Sticker con audio) ----------
+    // ---------- COMANDO .s+a (Sticker animado con audio) ----------
     if (command === 's+a') {
         if (!isVideo) {
-            return m.reply(`⚠️ Responde a un *video con sonido* usando *${usedPrefix}s+a*`);
+            return m.reply(
+                `⚠️ Responde a un *video con sonido* usando *${usedPrefix}s+a*`
+            );
         }
+
+        const MAX_DURATION = 10;
 
         const tmpIn = getTempPath('mp4');
         const tmpWebp = getTempPath('webp');
         const tmpOgg = getTempPath('ogg');
 
         try {
+            // 1. Comprobar el codificador de WebP animado.
+            await checkAnimatedWebpEncoder();
+
             const buffer = await getBuffer();
 
             if (!buffer || buffer.length === 0) {
@@ -97,22 +189,25 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
 
             fs.writeFileSync(tmpIn, buffer);
 
-            // 1. Crear el sticker WebP animado
+            // 2. Crear el WebP animado, con un máximo de 10 segundos.
             await new Promise((resolve, reject) => {
                 ffmpeg(tmpIn)
                     .setStartTime(0)
-                    .setDuration(5)
-                    .size('512x512')
+                    .setDuration(MAX_DURATION)
                     .videoFilters(
-                        'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black'
+                        'fps=10,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1'
                     )
-                    .videoCodec('libwebp')
+                    .videoCodec('libwebp_anim')
                     .outputOptions([
+                        '-map 0:v:0',
                         '-lossless 0',
-                        '-qscale 50',
+                        '-quality 45',
+                        '-compression_level 6',
+                        '-preset picture',
                         '-loop 0',
                         '-an',
-                        '-vsync 0'
+                        '-vsync 0',
+                        '-f webp'
                     ])
                     .on('end', resolve)
                     .on('error', (err) => {
@@ -122,11 +217,11 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
                     .save(tmpWebp);
             });
 
-            // 2. Extraer el audio en formato OGG/Opus
+            // 3. Extraer el audio original en OGG/Opus.
             await new Promise((resolve, reject) => {
                 ffmpeg(tmpIn)
                     .setStartTime(0)
-                    .setDuration(5)
+                    .setDuration(MAX_DURATION)
                     .noVideo()
                     .outputOptions([
                         '-map 0:a:0',
@@ -145,47 +240,72 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
                     })
                     .save(tmpOgg);
             });
-
+                        // 4. Leer los archivos generados.
             const webpBuffer = fs.readFileSync(tmpWebp);
             const oggBuffer = fs.readFileSync(tmpOgg);
 
-            // Comprobar que los archivos se generaron correctamente
+            // 5. Comprobar que el WebP realmente tenga animación.
             if (webpBuffer.length < 100) {
                 throw new Error('El sticker WebP está vacío');
             }
 
+            const animationInfo = inspectAnimatedWebp(webpBuffer);
+
+            if (!animationInfo.valid) {
+                throw new Error(
+                    `El WebP no contiene una animación válida. Fotogramas detectados: ${animationInfo.frames}`
+                );
+            }
+
+            console.log(
+                `✅ WebP animado validado: ${animationInfo.frames} fotogramas`
+            );
+
+            // 6. Comprobar que el audio sea OGG/Opus válido.
             if (
                 oggBuffer.length < 1024 ||
                 oggBuffer.indexOf(Buffer.from('OpusHead')) < 0
             ) {
-                throw new Error('El video no contiene una pista de audio Opus válida');
+                throw new Error(
+                    'El video no contiene una pista de audio Opus válida'
+                );
             }
 
-            // 3. Enviar el sticker con su audio
+            // 7. Enviar el sticker animado con su audio.
             await sendSoundSticker(
                 conn,
                 m.chat,
                 {
                     sticker: webpBuffer,
                     audio: oggBuffer,
-                    seconds: 5
+                    seconds: MAX_DURATION
                 },
                 { quoted: m }
             );
 
-            console.log('✅ Sticker con audio enviado');
+            console.log(
+                '✅ Sticker animado con audio enviado correctamente'
+            );
 
         } catch (e) {
             console.error('Error en .s+a:', e);
-            m.reply('❌ No se pudo procesar el video con sonido.');
+
+            m.reply(
+                '❌ No se pudo procesar el sticker con audio. Revisa los registros del bot para conocer el error.'
+            );
 
         } finally {
-            // Borrar archivos temporales incluso si ocurre un error
+            // Borrar archivos temporales incluso si ocurre un error.
             [tmpIn, tmpWebp, tmpOgg].forEach(file => {
                 try {
-                    if (fs.existsSync(file)) fs.unlinkSync(file);
+                    if (fs.existsSync(file)) {
+                        fs.unlinkSync(file);
+                    }
                 } catch (e) {
-                    console.error('Error borrando temporal:', e.message);
+                    console.error(
+                        'Error borrando temporal:',
+                        e.message
+                    );
                 }
             });
         }
@@ -246,7 +366,9 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         } finally {
             [tmpIn, tmpOut].forEach(file => {
                 try {
-                    if (fs.existsSync(file)) fs.unlinkSync(file);
+                    if (fs.existsSync(file)) {
+                        fs.unlinkSync(file);
+                    }
                 } catch (e) {}
             });
         }
@@ -287,7 +409,9 @@ let handler = async (m, { conn, text, command, usedPrefix }) => {
         } finally {
             [tmpIn, tmpOut].forEach(file => {
                 try {
-                    if (fs.existsSync(file)) fs.unlinkSync(file);
+                    if (fs.existsSync(file)) {
+                        fs.unlinkSync(file);
+                    }
                 } catch (e) {}
             });
         }
@@ -298,4 +422,5 @@ handler.command = /^(s|s\+a|toimg|tomp4|recortar)$/i;
 handler.tags = ['stickers'];
 
 module.exports = handler;
-        
+
+    
