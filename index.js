@@ -198,8 +198,7 @@ async function procesarMensaje(msg, downloadMediaMessage) {
     }
 
     const isGroup = chat.endsWith('@g.us');
-
-    const sender = isGroup
+        const sender = isGroup
         ? msg.key.participant
         : chat;
 
@@ -271,7 +270,8 @@ async function procesarMensaje(msg, downloadMediaMessage) {
             );
         }
     } : null;
-        // OBJETO DEL MENSAJE PARA LOS PLUGINS
+
+    // OBJETO DEL MENSAJE PARA LOS PLUGINS
     const m = {
         chat,
         sender,
@@ -287,8 +287,6 @@ async function procesarMensaje(msg, downloadMediaMessage) {
         quoted,
 
         // DESCARGA DEL MENSAJE ACTUAL.
-        // El plugin recibe esta función desde index.js y no necesita
-        // importar Baileys mediante require().
         download: async () => {
             return await downloadMediaMessage(
                 msg,
@@ -451,9 +449,8 @@ async function startBot() {
 
     if (!fs.existsSync(AUTH_DIR)) {
         fs.mkdirSync(AUTH_DIR, { recursive: true });
-    }
-
-    const {
+        }
+        const {
         default: makeWASocket,
         useMultiFileAuthState,
         DisconnectReason,
@@ -503,8 +500,15 @@ async function startBot() {
         browser: Browsers.ubuntu('Chrome'),
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
-        syncFullHistory: false,
-        shouldSyncHistoryMessage: () => false
+
+        // Mantener tiempo suficiente para introducir
+        // el código de vinculación en el teléfono.
+        qrTimeout: 180000,
+
+        // No descargar el historial completo.
+        // Se conserva la función predeterminada de Baileys
+        // para permitir los mapeos LID necesarios.
+        syncFullHistory: false
     });
 
     sock = currentSock;
@@ -542,20 +546,27 @@ async function startBot() {
                 }
 
                 console.log(
-                    'Generando código de vinculación...'
+                    'Solicitando código de vinculación confirmado...'
                 );
 
                 const code = await currentSock.requestPairingCode(
                     PHONE_NUMBER
                 );
 
-                console.log('TU CÓDIGO ES:', code);
+                console.log(
+                    'CÓDIGO DE VINCULACIÓN CONFIRMADO:',
+                    code
+                );
+
+                console.log(
+                    'En WhatsApp abre Dispositivos vinculados y selecciona Vincular con número de teléfono.'
+                );
 
             } catch (error) {
                 pairingCodeRequested = false;
 
                 console.log(
-                    'Error pidiendo código:',
+                    'Error solicitando código de vinculación:',
                     error.message
                 );
             }
@@ -569,8 +580,9 @@ async function startBot() {
 
             pairingCodeRequested = false;
             intentosFallidos = 0;
-                                 }
-                // DESCONECTADO
+        }
+
+        // DESCONECTADO
         if (connection === 'close') {
             const statusCode =
                 lastDisconnect?.error?.output?.statusCode;
@@ -607,8 +619,7 @@ async function startBot() {
                 programarReconexion(5000);
                 return;
             }
-
-            // 515: REINICIO SOLICITADO
+                       // 515: REINICIO SOLICITADO
             if (statusCode === DisconnectReason.restartRequired) {
                 console.log(
                     'WhatsApp solicita reiniciar la conexión.'
@@ -713,4 +724,4 @@ startBot().catch(error => {
         'No se pudo iniciar Aura:',
         error
     );
-});
+}); 
