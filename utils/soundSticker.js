@@ -10,8 +10,10 @@ const {
 const SOUND_STICKER_FIELD = 134;
 const FUTURE_PROOF_MESSAGE_FIELD = 1;
 const STICKER_FIELD = 26;
-const STICKER_AUDIO_FIELD = 26;
 const STICKER_PREMIUM_FIELD = 24;
+const STICKER_EMOJIS_FIELD = 25;
+const STICKER_AUDIO_FIELD = 26;
+
 const SIDECAR_CHUNK_SIZE = 64 * 1024;
 
 const SOUND_STICKER_BYTES = Symbol.for(
@@ -29,6 +31,10 @@ function loadBaileys() {
 
     return baileysPromise;
 }
+
+// --------------------------------------------------
+// CODIFICACIÓN PROTOBUF
+// --------------------------------------------------
 
 function encodeVarint(value) {
     const bytes = [];
@@ -54,6 +60,13 @@ function encodeLengthField(field, payload) {
         encodeVarint(field * 8 + 2),
         encodeVarint(data.length),
         data
+    ]);
+}
+
+function encodeVarintField(field, value) {
+    return Buffer.concat([
+        encodeVarint(field * 8),
+        encodeVarint(value)
     ]);
 }
 
@@ -95,11 +108,21 @@ function findLengthField(buffer, wantedField) {
 
         if (wire === 1) {
             state.pos += 8;
+
+            if (state.pos > buffer.length) {
+                throw new Error('Campo protobuf incompleto');
+            }
+
             continue;
         }
 
         if (wire === 5) {
             state.pos += 4;
+
+            if (state.pos > buffer.length) {
+                throw new Error('Campo protobuf incompleto');
+            }
+
             continue;
         }
 
@@ -126,12 +149,29 @@ function findLengthField(buffer, wantedField) {
     return null;
 }
 
+// --------------------------------------------------
+// ENVOLTURA DEL STICKER CON AUDIO
+// --------------------------------------------------
+
 function buildSoundStickerWrapper(proto, sticker, audio) {
     const stickerBytes = Buffer.concat([
         proto.Message.StickerMessage
             .encode(sticker)
             .finish(),
 
+        // Campo 24: premium = 0.
+        encodeVarintField(
+            STICKER_PREMIUM_FIELD,
+            0
+        ),
+
+        // Campo 25: emoji asociado.
+        encodeLengthField(
+            STICKER_EMOJIS_FIELD,
+            Buffer.from('🔊', 'utf8')
+        ),
+
+        // Campo 26: AudioMessage.
         encodeLengthField(
             STICKER_AUDIO_FIELD,
             proto.Message.AudioMessage
@@ -175,6 +215,8 @@ function installSoundStickerEncoder(proto) {
             ...remainingMessage
         } = message;
 
+        // El objeto conserva stickerMessage para que Baileys
+        // identifique el mensaje como un sticker al enviarlo.
         const output = originalEncode.call(
             Message,
             remainingMessage,
@@ -191,6 +233,10 @@ function installSoundStickerEncoder(proto) {
     encoderInstalled = true;
 }
 
+// --------------------------------------------------
+// DECODIFICACIÓN DE STICKERS RECIBIDOS
+// --------------------------------------------------
+
 function installSoundStickerDecoder(proto, logger) {
     if (decoderInstalled) {
         return;
@@ -200,18 +246,20 @@ function installSoundStickerDecoder(proto, logger) {
     const originalDecode = Message.decode;
 
     Message.decode = function decode(reader, length) {
-        let raw;
+        let raw = null;
 
         if (reader instanceof Uint8Array) {
             raw = reader;
 
         } else if (reader?.buf) {
+            const start = reader.pos || 0;
+
             const end = length === undefined
                 ? reader.len
-                : reader.pos + length;
+                : start + length;
 
             raw = reader.buf.subarray(
-                reader.pos,
+                start,
                 end
             );
         }
@@ -269,6 +317,9 @@ function installSoundStickerDecoder(proto, logger) {
                     );
             }
 
+            sticker.premium = 0;
+            sticker.emojis = '🔊';
+
             message.stickerMessage = sticker;
 
         } catch (error) {
@@ -285,15 +336,337 @@ function installSoundStickerDecoder(proto, logger) {
 }
 
 function installSoundStickerSupport(proto, logger) {
-    if (!proto?.Message?.decode || !proto?.Message?.encode) {
+    if (
+        !proto?.Message?.decode ||
+        !proto?.Message?.encode ||
+        !proto?.Message?.StickerMessage ||
+        !proto?.Message?.AudioMessage
+    ) {
         throw new Error(
-            'No se encontró el protocolo protobuf de Baileys'
+            'No se encontró el protocolo protobuf necesario de Baileys'
         );
     }
 
     installSoundStickerEncoder(proto);
     installSoundStickerDecoder(proto, logger);
 }
+
+// --------------------------------------------------
+// METADATOS WEBP PARA STICKERS CON AUDIO
+// --------------------------------------------------
+
+function makeWebpChunk(fourcc, data) {
+    if (
+        typeof fourcc !== 'string' ||
+        fourcc.length !== 4
+    ) {
+        throw new Error('Nombre de bloque WebP inválido');
+    }
+
+    const payload = Buffer.isBuffer(data)
+        ? data
+        : Buffer.from(data);
+
+    const padding = payload.length & 1;
+
+    const output = Buffer.alloc(
+        8 + payload.length + padding
+    );
+
+    output.write(fourcc, 0, 4, 'ascii');
+    output.writeUInt32LE(payload.length, 4);
+    payload.copy(output, 8);
+
+    return output;
+}
+
+function readWebpChunks(webpBuffer) {
+    const buffer = Buffer.from(webpBuffer);
+
+    if (
+        buffer.length < 12 ||
+        buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+        buffer.toString('ascii', 8, 12) !== 'WEBP'
+    ) {
+        throw new Error('Contenedor WebP inválido');
+    }
+
+    const chunks = [];
+    let offset = 12;
+
+    while (offset + 8 <= buffer.length) {
+        const fourcc = buffer.toString(
+            'ascii',
+            offset,
+            offset + 4
+        );
+
+        const size = buffer.readUInt32LE(
+            offset + 4
+        );
+
+        const end = offset + 8 + size;
+
+        if (end > buffer.length) {
+            throw new Error(
+                `Bloque WebP incompleto: ${fourcc}`
+            );
+        }
+
+        chunks.push({
+            fourcc,
+            data: buffer.subarray(
+                offset + 8,
+                end
+            )
+        });
+
+        offset = end + (size & 1);
+    }
+
+    return chunks;
+}
+
+function writeUInt24LE(buffer, offset, value) {
+    buffer[offset] = value & 0xff;
+    buffer[offset + 1] = (value >> 8) & 0xff;
+    buffer[offset + 2] = (value >> 16) & 0xff;
+}
+
+function readUInt24LE(buffer, offset) {
+    return (
+        buffer[offset] |
+        (buffer[offset + 1] << 8) |
+        (buffer[offset + 2] << 16)
+    );
+}
+
+function buildWhatsAppExif(audioBuffer) {
+    const packHash = createHash('sha256')
+        .update('aura-sound-stickers')
+        .digest('hex')
+        .slice(0, 32);
+
+    const packId = [
+        packHash.slice(0, 8),
+        packHash.slice(8, 12),
+        packHash.slice(12, 16),
+        packHash.slice(16, 20),
+        packHash.slice(20, 32)
+    ].join('-');
+
+    const metadata = {
+        'sticker-pack-id': packId,
+        'sticker-pack-name': 'Aura',
+        'sticker-pack-publisher': 'Bot',
+        emojis: ['🔊'],
+        'sound-sha256': createHash('sha256')
+            .update(audioBuffer)
+            .digest('base64')
+    };
+
+    const jsonBytes = Buffer.from(
+        JSON.stringify(metadata),
+        'utf8'
+    );
+
+    // TIFF big-endian con tag 0x5741 (WA).
+    const header = Buffer.alloc(26);
+
+    header[0] = 0x4d;
+    header[1] = 0x4d;
+    header[2] = 0x00;
+    header[3] = 0x2a;
+
+    header.writeUInt32BE(8, 4);
+    header.writeUInt16BE(1, 8);
+    header.writeUInt16BE(0x5741, 10);
+    header.writeUInt16BE(7, 12);
+    header.writeUInt32BE(jsonBytes.length, 14);
+    header.writeUInt32BE(26, 18);
+    header.writeUInt32BE(0, 22);
+
+    return Buffer.concat([
+        header,
+        jsonBytes
+    ]);
+}
+function inferImageDimensionsFromChunks(chunks) {
+    const vp8x = chunks.find(
+        chunk => chunk.fourcc === 'VP8X'
+    );
+
+    if (vp8x && vp8x.data.length >= 10) {
+        return {
+            width: readUInt24LE(vp8x.data, 4) + 1,
+            height: readUInt24LE(vp8x.data, 7) + 1
+        };
+    }
+
+    const vp8l = chunks.find(
+        chunk => chunk.fourcc === 'VP8L'
+    );
+
+    if (
+        vp8l &&
+        vp8l.data.length >= 5 &&
+        vp8l.data[0] === 0x2f
+    ) {
+        const bits = vp8l.data.readUInt32LE(1);
+
+        return {
+            width: (bits & 0x3fff) + 1,
+            height: ((bits >> 14) & 0x3fff) + 1
+        };
+    }
+
+    const vp8 = chunks.find(
+        chunk => chunk.fourcc === 'VP8 '
+    );
+
+    if (
+        vp8 &&
+        vp8.data.length >= 10 &&
+        vp8.data[3] === 0x9d &&
+        vp8.data[4] === 0x01 &&
+        vp8.data[5] === 0x2a
+    ) {
+        return {
+            width: vp8.data.readUInt16LE(6) & 0x3fff,
+            height: vp8.data.readUInt16LE(8) & 0x3fff
+        };
+    }
+
+    throw new Error(
+        'No se pudieron identificar las dimensiones del WebP'
+    );
+}
+
+function injectWhatsAppExif(webpBuffer, audioBuffer) {
+    const chunks = readWebpChunks(webpBuffer);
+
+    const hasAnimation =
+        chunks.some(chunk => chunk.fourcc === 'ANIM') &&
+        chunks.some(chunk => chunk.fourcc === 'ANMF');
+
+    if (!hasAnimation) {
+        throw new Error(
+            'El WebP no contiene una animación válida'
+        );
+    }
+
+    const exifBytes = buildWhatsAppExif(
+        audioBuffer
+    );
+
+    const {
+        width,
+        height
+    } = inferImageDimensionsFromChunks(chunks);
+
+    const vp8xChunk = chunks.find(
+        chunk => chunk.fourcc === 'VP8X'
+    );
+
+    const vp8lChunk = chunks.find(
+        chunk => chunk.fourcc === 'VP8L'
+    );
+
+    const hasAlpha = Boolean(
+        (vp8xChunk && (vp8xChunk.data[0] & 0x10)) ||
+        chunks.some(chunk => chunk.fourcc === 'ALPH') ||
+        (
+            vp8lChunk &&
+            vp8lChunk.data.length >= 5 &&
+            Boolean(
+                (vp8lChunk.data.readUInt32LE(1) >>> 28) & 1
+            )
+        )
+    );
+
+    // Conservar XMP si el archivo ya lo incluye.
+    const xmpChunks = chunks.filter(
+        chunk => chunk.fourcc === 'XMP '
+    );
+
+    // No duplicar los bloques VP8X, EXIF o XMP.
+    const remainingChunks = chunks.filter(
+        chunk =>
+            chunk.fourcc !== 'VP8X' &&
+            chunk.fourcc !== 'EXIF' &&
+            chunk.fourcc !== 'XMP '
+    );
+
+    const vp8x = Buffer.alloc(10);
+    const oldFlags = vp8xChunk
+        ? vp8xChunk.data[0]
+        : 0;
+
+    // Activar animación y metadatos EXIF.
+    vp8x[0] =
+        oldFlags |
+        0x02 |
+        0x08 |
+        (hasAlpha ? 0x10 : 0);
+
+    writeUInt24LE(vp8x, 4, width - 1);
+    writeUInt24LE(vp8x, 7, height - 1);
+
+    const outputChunks = [
+        makeWebpChunk('VP8X', vp8x),
+
+        ...remainingChunks.map(chunk =>
+            makeWebpChunk(
+                chunk.fourcc,
+                chunk.data
+            )
+        ),
+
+        makeWebpChunk('EXIF', exifBytes),
+
+        ...xmpChunks.map(chunk =>
+            makeWebpChunk(
+                chunk.fourcc,
+                chunk.data
+            )
+        )
+    ];
+
+    const body = Buffer.concat(outputChunks);
+
+    const riff = Buffer.alloc(12);
+
+    riff.write('RIFF', 0, 4, 'ascii');
+    riff.writeUInt32LE(4 + body.length, 4);
+    riff.write('WEBP', 8, 4, 'ascii');
+
+    return Buffer.concat([
+        riff,
+        body
+    ]);
+}
+
+// FUNCIÓN PÚBLICA PARA AÑADIR LOS METADATOS.
+function addSoundStickerMetadata(webpBuffer, audioBuffer) {
+    if (
+        !Buffer.isBuffer(webpBuffer) ||
+        !Buffer.isBuffer(audioBuffer) ||
+        !audioBuffer.length
+    ) {
+        throw new Error(
+            'No se recibieron buffers válidos para los metadatos'
+        );
+    }
+
+    return injectWhatsAppExif(
+        webpBuffer,
+        audioBuffer
+    );
+}
+
+// --------------------------------------------------
+// STREAMING SIDECAR DEL AUDIO
+// --------------------------------------------------
 
 async function createStreamingSidecar(
     audio,
@@ -329,28 +702,39 @@ async function createStreamingSidecar(
         cipher.final()
     ]);
 
-    const mac = createHmac('sha256', macKey)
+    // MAC del archivo cifrado.
+    const mac = createHmac(
+        'sha256',
+        macKey
+    )
         .update(iv)
         .update(encrypted)
         .digest()
         .subarray(0, 10);
 
+    // Verificar que la cifrada coincide con la subida por Baileys.
     const calculatedHash = createHash('sha256')
         .update(encrypted)
         .update(mac)
         .digest();
 
-    const expectedHash = Buffer.from(fileEncSha256);
+    const expectedHash = Buffer.from(
+        fileEncSha256
+    );
 
     if (
         calculatedHash.length !== expectedHash.length ||
-        !timingSafeEqual(calculatedHash, expectedHash)
+        !timingSafeEqual(
+            calculatedHash,
+            expectedHash
+        )
     ) {
         throw new Error(
             'La comprobación criptográfica del audio no coincide'
         );
     }
 
+    // HMAC de cada bloque de 64 KiB.
     const chunks = [];
 
     for (
@@ -360,7 +744,10 @@ async function createStreamingSidecar(
     ) {
         const previous = start === 0
             ? iv
-            : encrypted.subarray(start - 16, start);
+            : encrypted.subarray(
+                start - 16,
+                start
+            );
 
         const chunk = encrypted.subarray(
             start,
@@ -380,7 +767,11 @@ async function createStreamingSidecar(
     }
 
     return Buffer.concat(chunks);
-        }
+}
+// --------------------------------------------------
+// ENVÍO DEL STICKER CON AUDIO
+// --------------------------------------------------
+
 async function sendSoundSticker(
     sock,
     jid,
@@ -400,7 +791,7 @@ async function sendSoundSticker(
         proto
     } = baileys;
 
-    if (!sock.user?.id) {
+    if (!sock?.user?.id) {
         throw new Error(
             'WhatsApp todavía no está autenticado'
         );
@@ -408,7 +799,9 @@ async function sendSoundSticker(
 
     if (
         !Buffer.isBuffer(sticker) ||
-        !Buffer.isBuffer(audio)
+        !Buffer.isBuffer(audio) ||
+        !sticker.length ||
+        !audio.length
     ) {
         throw new Error(
             'El sticker y el audio deben ser buffers válidos'
@@ -421,19 +814,20 @@ async function sendSoundSticker(
         );
     }
 
-    const upload = sock.waUploadToServer;
-
-    if (typeof upload !== 'function') {
+    if (typeof sock.waUploadToServer !== 'function') {
         throw new Error(
             'Baileys no tiene disponible el servicio de subida'
         );
     }
 
+    installSoundStickerEncoder(proto);
+
     const uploadOptions = {
-        upload,
+        upload: sock.waUploadToServer,
         mediaUploadTimeoutMs: 60000
     };
 
+    // Subir las dos partes por separado.
     const [
         visual,
         sound
@@ -451,7 +845,8 @@ async function sendSoundSticker(
         prepareWAMessageMedia(
             {
                 audio,
-                mimetype: 'audio/ogg; codecs=opus'
+                mimetype: 'audio/ogg; codecs=opus',
+                ptt: false
             },
             uploadOptions
         )
@@ -474,6 +869,8 @@ async function sendSoundSticker(
         );
     }
 
+    // Generar el streamingSidecar usando las mismas
+    // claves del audio que Baileys subió.
     audioMessage.streamingSidecar =
         await createStreamingSidecar(
             audio,
@@ -482,9 +879,17 @@ async function sendSoundSticker(
             getMediaKeys
         );
 
+    audioMessage.mimetype =
+        'audio/ogg; codecs=opus';
+
+    audioMessage.ptt = false;
+
     audioMessage.seconds = Math.max(
         1,
-        Math.min(30, Math.ceil(seconds || 1))
+        Math.min(
+            30,
+            Math.ceil(Number(seconds) || 1)
+        )
     );
 
     const generated = generateWAMessageFromContent(
@@ -496,9 +901,12 @@ async function sendSoundSticker(
         }
     );
 
-    const message = generated.message;
+    const message = generated?.message;
 
-    if (!message?.stickerMessage || !generated.key?.id) {
+    if (
+        !message?.stickerMessage ||
+        !generated?.key?.id
+    ) {
         throw new Error(
             'No se pudo construir el mensaje del sticker'
         );
@@ -506,6 +914,7 @@ async function sendSoundSticker(
 
     const stickerMessage = message.stickerMessage;
 
+    // Propiedades que Baileys mantiene en el objeto.
     stickerMessage.audioMessage = audioMessage;
     stickerMessage.isAnimated = true;
     stickerMessage.stickerSentTs = Date.now();
@@ -513,15 +922,16 @@ async function sendSoundSticker(
     stickerMessage.isAiSticker = false;
     stickerMessage.isLottie = false;
     stickerMessage.premium = 0;
+    stickerMessage.emojis = '🔊';
 
+    // Los campos 134 → 1 → 26 → 26 se agregan
+    // únicamente al codificar este mensaje.
     message[SOUND_STICKER_BYTES] =
         buildSoundStickerWrapper(
             proto,
             stickerMessage,
             audioMessage
         );
-
-    installSoundStickerEncoder(proto);
 
     await sock.relayMessage(
         jid,
@@ -534,8 +944,12 @@ async function sendSoundSticker(
     return generated;
 }
 
+// --------------------------------------------------
+// EXPORTACIONES
+// --------------------------------------------------
+
 module.exports = {
     installSoundStickerSupport,
-    sendSoundSticker
+    sendSoundSticker,
+    addSoundStickerMetadata
 };
-
