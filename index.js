@@ -16,11 +16,63 @@ let reinicioProgramado = false;
 
 const plugins = {};
 
+// COLA GLOBAL DE CONVERSIONES MULTIMEDIA
+// Una conversión activa y hasta tres trabajos esperando.
+const MAX_STICKER_QUEUE_WAITING = 3;
+
+let stickerJobRunning = false;
+const stickerJobQueue = [];
+
+function ejecutarEnColaStickers(task) {
+    return new Promise((resolve, reject) => {
+        if (stickerJobQueue.length >= MAX_STICKER_QUEUE_WAITING) {
+            const error = new Error(
+                'La cola de stickers está llena. Inténtalo de nuevo en unos momentos.'
+            );
+
+            error.code = 'STICKER_QUEUE_FULL';
+            reject(error);
+            return;
+        }
+
+        stickerJobQueue.push({
+            task,
+            resolve,
+            reject
+        });
+
+        vaciarColaStickers();
+    });
+}
+
+function vaciarColaStickers() {
+    if (stickerJobRunning) {
+        return;
+    }
+
+    const job = stickerJobQueue.shift();
+
+    if (!job) {
+        return;
+    }
+
+    stickerJobRunning = true;
+
+    Promise.resolve()
+        .then(() => job.task())
+        .then(job.resolve)
+        .catch(job.reject)
+        .finally(() => {
+            stickerJobRunning = false;
+            vaciarColaStickers();
+        });
+}
+
 // PROTEGER LOS RECUERDOS AL LIMPIAR LA SESIÓN.
 function limpiarSesionWhatsApp() {
     try {
         if (!fs.existsSync(AUTH_DIR)) {
-            console.log('⚠️ No existe la carpeta de sesión.');
+            console.log('No existe la carpeta de sesión.');
             return;
         }
 
@@ -29,12 +81,11 @@ function limpiarSesionWhatsApp() {
         for (const archivo of archivos) {
             // NUNCA BORRAR LOS RECUERDOS DE AURA.
             if (archivo === 'aura_memory') {
-                console.log('🧠 Memoria de Aura protegida.');
+                console.log('Memoria de Aura protegida.');
                 continue;
             }
 
             const ruta = path.join(AUTH_DIR, archivo);
-
             const stat = fs.lstatSync(ruta);
 
             // Solo eliminar archivos de sesión.
@@ -43,22 +94,22 @@ function limpiarSesionWhatsApp() {
                 fs.rmSync(ruta, { force: true });
 
                 console.log(
-                    `🧹 Archivo de sesión eliminado: ${archivo}`
+                    `Archivo de sesión eliminado: ${archivo}`
                 );
             } else {
                 console.log(
-                    `🛡️ Carpeta conservada: ${archivo}`
+                    `Carpeta conservada: ${archivo}`
                 );
             }
         }
 
         console.log(
-            '✅ Limpieza de sesión terminada. Memoria protegida.'
+            'Limpieza de sesión terminada. Memoria protegida.'
         );
 
     } catch (error) {
         console.log(
-            '❌ Error limpiando sesión:',
+            'Error limpiando sesión:',
             error.message
         );
     }
@@ -70,18 +121,22 @@ process.on('unhandledRejection', (reason) => {
         reason?.message?.includes('MAC incorrecta') ||
         reason?.message?.includes('Bad MAC') ||
         reason?.message?.includes('No se pudo descifrar')
-    ) return;
+    ) {
+        return;
+    }
 
-    console.log('⚠️ Error no manejado:', reason);
+    console.log('Error no manejado:', reason);
 });
 
 process.on('uncaughtException', (err) => {
     if (
         err?.message?.includes('MAC incorrecta') ||
         err?.message?.includes('Bad MAC')
-    ) return;
+    ) {
+        return;
+    }
 
-    console.log('⚠️ Excepción no capturada:', err);
+    console.log('Excepción no capturada:', err);
 });
 
 // CARGAR PLUGINS
@@ -106,11 +161,12 @@ function cargarPlugins() {
 
             if (plugin) {
                 plugins[file] = plugin;
-                console.log('✅ Plugin cargado: ' + file);
+                console.log('Plugin cargado: ' + file);
             }
+
         } catch (error) {
             console.log(
-                '❌ Error cargando ' + file + ': ' + error.message
+                'Error cargando ' + file + ': ' + error.message
             );
         }
     }
@@ -147,7 +203,9 @@ async function procesarMensaje(msg, downloadMediaMessage) {
         ? msg.key.participant
         : chat;
 
-    if (!sender) return;
+    if (!sender) {
+        return;
+    }
 
     // EXTRAER TEXTO
     const text =
@@ -160,7 +218,9 @@ async function procesarMensaje(msg, downloadMediaMessage) {
         msg.message.listResponseMessage?.singleSelectReply?.selectedRowId ||
         '';
 
-    if (!text || !text.trim()) return;
+    if (!text || !text.trim()) {
+        return;
+    }
 
     // INFORMACIÓN DEL MENSAJE CITADO
     const contextInfo =
@@ -211,8 +271,7 @@ async function procesarMensaje(msg, downloadMediaMessage) {
             );
         }
     } : null;
-
-    // OBJETO DEL MENSAJE PARA LOS PLUGINS
+        // OBJETO DEL MENSAJE PARA LOS PLUGINS
     const m = {
         chat,
         sender,
@@ -226,6 +285,21 @@ async function procesarMensaje(msg, downloadMediaMessage) {
         mentionedJid,
         pushName: msg.pushName || '',
         quoted,
+
+        // DESCARGA DEL MENSAJE ACTUAL.
+        // El plugin recibe esta función desde index.js y no necesita
+        // importar Baileys mediante require().
+        download: async () => {
+            return await downloadMediaMessage(
+                msg,
+                'buffer',
+                {},
+                {
+                    logger: pino({ level: 'silent' }),
+                    reuploadRequest: sock.updateMediaMessage
+                }
+            );
+        },
 
         reply: (response) => {
             const payload = {
@@ -251,11 +325,6 @@ async function procesarMensaje(msg, downloadMediaMessage) {
 
     // EJECUTAR PLUGINS BEFORE
     for (const [name, plugin] of Object.entries(plugins)) {
-
-        console.log(
-            `[DEBUG] Plugin: ${name} | Chat: ${m.chat} | Sender: ${m.sender} | fromMe: ${m.fromMe}`
-        );
-
         if (typeof plugin.before !== 'function') {
             continue;
         }
@@ -271,13 +340,10 @@ async function procesarMensaje(msg, downloadMediaMessage) {
                 usedPrefix: '.'
             });
 
-            console.log(
-                `[DEBUG] Resultado ${name}: ${detener === true ? 'detuvo el mensaje' : 'continuar'}`
-            );
-
             if (detener === true) {
                 return;
             }
+
         } catch (error) {
             console.log(
                 'Error before ' + name + ': ' + error.message
@@ -288,7 +354,7 @@ async function procesarMensaje(msg, downloadMediaMessage) {
     // EJECUTAR COMANDOS
     if (command) {
         console.log(
-            `📩 Comando: "${text}" de ${sender}`
+            `Comando: "${text}" de ${sender}`
         );
 
         const commandText = text.replace(
@@ -297,23 +363,45 @@ async function procesarMensaje(msg, downloadMediaMessage) {
         );
 
         for (const [name, plugin] of Object.entries(plugins)) {
-            if (!plugin.command) continue;
+            if (!plugin.command) {
+                continue;
+            }
 
             try {
                 if (plugin.command.test(command)) {
-                    await plugin(m, {
+                    const ejecutar = () => plugin(m, {
                         conn: sock,
                         text: commandText,
                         command,
                         usedPrefix: '.'
                     });
 
+                    // TODOS LOS COMANDOS DEL PLUGIN DE STICKERS
+                    // PASAN POR LA MISMA COLA GLOBAL.
+                    if (
+                        Array.isArray(plugin.tags) &&
+                        plugin.tags.includes('stickers')
+                    ) {
+                        await ejecutarEnColaStickers(ejecutar);
+                    } else {
+                        await ejecutar();
+                    }
+
                     return;
                 }
+
             } catch (error) {
+                if (error.code === 'STICKER_QUEUE_FULL') {
+                    return m.reply(
+                        'Hay varias conversiones en proceso. Espera un momento e inténtalo de nuevo.'
+                    );
+                }
+
                 console.log(
-                    'Error cmd ' + name + ': ' + error.message
+                    'Error cmd ' + name + ':',
+                    error
                 );
+
                 return;
             }
         }
@@ -322,7 +410,9 @@ async function procesarMensaje(msg, downloadMediaMessage) {
 
 // PROGRAMAR RECONEXIÓN
 function programarReconexion(delay) {
-    if (reinicioProgramado) return;
+    if (reinicioProgramado) {
+        return;
+    }
 
     reinicioProgramado = true;
 
@@ -331,7 +421,7 @@ function programarReconexion(delay) {
 
         startBot().catch(error => {
             console.error(
-                '❌ Error reiniciando Aura:',
+                'Error reiniciando Aura:',
                 error
             );
         });
@@ -341,7 +431,7 @@ function programarReconexion(delay) {
 // INICIAR WHATSAPP
 async function startBot() {
     if (intentosFallidos >= 5) {
-        console.log('🛑 BOT DETENIDO POR SEGURIDAD.');
+        console.log('BOT DETENIDO POR SEGURIDAD.');
         return;
     }
 
@@ -373,7 +463,7 @@ async function startBot() {
         proto
     } = await import('@whiskeysockets/baileys');
 
-    // SOPORTE PARA STICKERS CON AUDIO
+    // INSTALAR SOPORTE PARA STICKERS CON AUDIO
     const {
         installSoundStickerSupport
     } = require('./utils/soundSticker');
@@ -395,9 +485,10 @@ async function startBot() {
     try {
         const v = await fetchLatestWaWebVersion();
         version = v.version;
+
     } catch (error) {
         console.log(
-            '⚠️ No se pudo consultar la versión de WhatsApp.'
+            'No se pudo consultar la versión de WhatsApp.'
         );
 
         version = [2, 3000, 1056616254];
@@ -432,7 +523,7 @@ async function startBot() {
         } = update;
 
         if (connection) {
-            console.log(`🔌 Estado: ${connection}`);
+            console.log(`Estado: ${connection}`);
         }
 
         // CÓDIGO DE VINCULACIÓN
@@ -451,20 +542,20 @@ async function startBot() {
                 }
 
                 console.log(
-                    '⏳ Generando código de vinculación...'
+                    'Generando código de vinculación...'
                 );
 
                 const code = await currentSock.requestPairingCode(
                     PHONE_NUMBER
                 );
 
-                console.log('🔑 TU CÓDIGO ES:', code);
+                console.log('TU CÓDIGO ES:', code);
 
             } catch (error) {
                 pairingCodeRequested = false;
 
                 console.log(
-                    '❌ Error pidiendo código:',
+                    'Error pidiendo código:',
                     error.message
                 );
             }
@@ -473,25 +564,24 @@ async function startBot() {
         // CONECTADO
         if (connection === 'open') {
             console.log(
-                '✅ ¡BOT CONECTADO A WHATSAPP EXITOSAMENTE!'
+                'BOT CONECTADO A WHATSAPP EXITOSAMENTE.'
             );
 
             pairingCodeRequested = false;
             intentosFallidos = 0;
-        }
-
-        // DESCONECTADO
+                                 }
+                // DESCONECTADO
         if (connection === 'close') {
             const statusCode =
                 lastDisconnect?.error?.output?.statusCode;
 
             console.log(
-                '❌ Motivo de desconexión:',
+                'Motivo de desconexión:',
                 lastDisconnect?.error?.message || 'Desconocido'
             );
 
             console.log(
-                '❌ Código de desconexión:',
+                'Código de desconexión:',
                 statusCode || 'No disponible'
             );
 
@@ -502,14 +592,14 @@ async function startBot() {
                 intentosFallidos++;
 
                 console.log(
-                    '⚠️ Sesión rechazada. Se necesita una sesión nueva.'
+                    'Sesión rechazada. Se necesita una sesión nueva.'
                 );
 
                 limpiarSesionWhatsApp();
 
                 if (intentosFallidos >= 5) {
                     console.log(
-                        '🛑 Demasiados intentos. Revisa la conexión.'
+                        'Demasiados intentos. Revisa la conexión.'
                     );
                     return;
                 }
@@ -521,7 +611,7 @@ async function startBot() {
             // 515: REINICIO SOLICITADO
             if (statusCode === DisconnectReason.restartRequired) {
                 console.log(
-                    '🔄 WhatsApp solicita reiniciar la conexión.'
+                    'WhatsApp solicita reiniciar la conexión.'
                 );
 
                 programarReconexion(3000);
@@ -533,13 +623,13 @@ async function startBot() {
 
             if (intentosFallidos >= 5) {
                 console.log(
-                    '🛑 Se alcanzó el límite de reconexiones.'
+                    'Se alcanzó el límite de reconexiones.'
                 );
                 return;
             }
 
             console.log(
-                `🔄 Intento de reconexión ${intentosFallidos}/5`
+                `Intento de reconexión ${intentosFallidos}/5`
             );
 
             programarReconexion(15000);
@@ -557,7 +647,9 @@ async function startBot() {
                     action
                 } = update;
 
-                if (action !== 'add') return;
+                if (action !== 'add') {
+                    return;
+                }
 
                 for (const user of participants) {
                     for (const [name, plugin] of Object.entries(plugins)) {
@@ -573,6 +665,7 @@ async function startBot() {
                                 id,
                                 user
                             );
+
                         } catch (error) {
                             console.log(
                                 'Error bienvenida ' +
@@ -581,6 +674,7 @@ async function startBot() {
                         }
                     }
                 }
+
             } catch (error) {
                 console.log(
                     'Error group-participants:',
@@ -592,7 +686,9 @@ async function startBot() {
 
     // RECIBIR MENSAJES
     currentSock.ev.on('messages.upsert', async (upsert) => {
-        if (upsert.type !== 'notify') return;
+        if (upsert.type !== 'notify') {
+            return;
+        }
 
         for (const msg of upsert.messages || []) {
             try {
@@ -600,9 +696,10 @@ async function startBot() {
                     msg,
                     downloadMediaMessage
                 );
+
             } catch (error) {
                 console.log(
-                    '❌ Error procesando mensaje:',
+                    'Error procesando mensaje:',
                     error.message
                 );
             }
@@ -613,7 +710,7 @@ async function startBot() {
 // ARRANCAR AURA
 startBot().catch(error => {
     console.error(
-        '❌ No se pudo iniciar Aura:',
+        'No se pudo iniciar Aura:',
         error
     );
 });
