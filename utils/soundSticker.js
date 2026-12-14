@@ -1,103 +1,203 @@
-
 'use strict';
+
+const {
+    createCipheriv,
+    createHash,
+    createHmac,
+    timingSafeEqual
+} = require('crypto');
 
 const SOUND_STICKER_FIELD = 134;
 const FUTURE_PROOF_MESSAGE_FIELD = 1;
 const STICKER_FIELD = 26;
 const STICKER_AUDIO_FIELD = 26;
 const STICKER_PREMIUM_FIELD = 24;
-const CONTEXT_INFO_FIELD = 17;
-const MEDIA_DOMAIN_INFO_FIELD = 74;
-const MEDIA_KEY_DOMAIN_E2EE_CHAT = 1;
+const SIDECAR_CHUNK_SIZE = 64 * 1024;
 
-const NON_CONTENT_KEYS = new Set([
-    'messageContextInfo',
-    'senderKeyDistributionMessage'
-]);
+const SOUND_STICKER_BYTES = Symbol.for(
+    'aura.soundSticker.wrapper'
+);
 
-function readVarint(buf, pos) {
-    let value = 0;
-    let mult = 1;
+let baileysPromise;
+let encoderInstalled = false;
+let decoderInstalled = false;
 
-    for (let i = 0; i < 10; i++) {
-        if (pos >= buf.length) {
-            throw new RangeError('varint truncado');
-        }
-
-        const b = buf[pos++];
-        value += (b & 0x7f) * mult;
-
-        if (b < 0x80) {
-            return [value, pos];
-        }
-
-        mult *= 128;
+function loadBaileys() {
+    if (!baileysPromise) {
+        baileysPromise = import('@whiskeysockets/baileys');
     }
 
-    throw new RangeError('varint demasiado largo');
+    return baileysPromise;
 }
 
-function findField(buf, field) {
-    let pos = 0;
+function encodeVarint(value) {
+    const bytes = [];
 
-    while (pos < buf.length) {
-        let tag;
-        [tag, pos] = readVarint(buf, pos);
+    do {
+        let byte = value % 128;
+        value = Math.floor(value / 128);
 
-        const num = Math.floor(tag / 8);
+        if (value > 0) {
+            byte |= 0x80;
+        }
+
+        bytes.push(byte);
+    } while (value > 0);
+
+    return Buffer.from(bytes);
+}
+
+function encodeLengthField(field, payload) {
+    const data = Buffer.from(payload);
+
+    return Buffer.concat([
+        encodeVarint(field * 8 + 2),
+        encodeVarint(data.length),
+        data
+    ]);
+}
+
+function readVarint(buffer, state) {
+    let value = 0;
+    let multiplier = 1;
+
+    for (let i = 0; i < 10; i++) {
+        if (state.pos >= buffer.length) {
+            throw new Error('Protobuf truncado');
+        }
+
+        const byte = buffer[state.pos++];
+
+        value += (byte & 0x7f) * multiplier;
+
+        if ((byte & 0x80) === 0) {
+            return value;
+        }
+
+        multiplier *= 128;
+    }
+
+    throw new Error('Varint demasiado largo');
+}
+
+function findLengthField(buffer, wantedField) {
+    const state = { pos: 0 };
+
+    while (state.pos < buffer.length) {
+        const tag = readVarint(buffer, state);
+        const field = Math.floor(tag / 8);
         const wire = tag & 7;
 
         if (wire === 0) {
-            [, pos] = readVarint(buf, pos);
-
-        } else if (wire === 1) {
-            pos += 8;
-
-        } else if (wire === 5) {
-            pos += 4;
-
-        } else if (wire === 2) {
-            let len;
-            [len, pos] = readVarint(buf, pos);
-
-            if (pos + len > buf.length) {
-                throw new RangeError('campo truncado');
-            }
-
-            if (num === field) {
-                return buf.subarray(pos, pos + len);
-            }
-
-            pos += len;
-
-        } else {
-            return null;
+            readVarint(buffer, state);
+            continue;
         }
+
+        if (wire === 1) {
+            state.pos += 8;
+            continue;
+        }
+
+        if (wire === 5) {
+            state.pos += 4;
+            continue;
+        }
+
+        if (wire !== 2) {
+            throw new Error('Tipo protobuf no compatible');
+        }
+
+        const length = readVarint(buffer, state);
+        const end = state.pos + length;
+
+        if (end > buffer.length) {
+            throw new Error('Campo protobuf incompleto');
+        }
+
+        const value = buffer.subarray(state.pos, end);
+
+        if (field === wantedField) {
+            return value;
+        }
+
+        state.pos = end;
     }
 
     return null;
 }
 
-function isEmpty(msg) {
-    for (const k of Object.keys(msg)) {
-        if (!NON_CONTENT_KEYS.has(k) && msg[k] != null) {
-            return false;
-        }
-    }
+function buildSoundStickerWrapper(proto, sticker, audio) {
+    const stickerBytes = Buffer.concat([
+        proto.Message.StickerMessage
+            .encode(sticker)
+            .finish(),
 
-    return true;
+        encodeLengthField(
+            STICKER_AUDIO_FIELD,
+            proto.Message.AudioMessage
+                .encode(audio)
+                .finish()
+        )
+    ]);
+
+    const innerMessage = encodeLengthField(
+        STICKER_FIELD,
+        stickerBytes
+    );
+
+    return encodeLengthField(
+        FUTURE_PROOF_MESSAGE_FIELD,
+        innerMessage
+    );
 }
 
-let installed = false;
-
-function installSoundStickerSupport(proto, logger) {
-    if (installed || !proto?.Message?.decode) return;
-
-    installed = true;
+function installSoundStickerEncoder(proto) {
+    if (encoderInstalled) {
+        return;
+    }
 
     const Message = proto.Message;
-    const AudioMessage = proto.Message.AudioMessage;
-    const originalDecode = Message.decode.bind(Message);
+    const originalEncode = Message.encode;
+
+    Message.encode = function encode(message, writer) {
+        const wrapper = message?.[SOUND_STICKER_BYTES];
+
+        if (!wrapper) {
+            return originalEncode.call(
+                Message,
+                message,
+                writer
+            );
+        }
+
+        const {
+            stickerMessage,
+            ...remainingMessage
+        } = message;
+
+        const output = originalEncode.call(
+            Message,
+            remainingMessage,
+            writer
+        );
+
+        output
+            .uint32(SOUND_STICKER_FIELD * 8 + 2)
+            .bytes(wrapper);
+
+        return output;
+    };
+
+    encoderInstalled = true;
+}
+
+function installSoundStickerDecoder(proto, logger) {
+    if (decoderInstalled) {
+        return;
+    }
+
+    const Message = proto.Message;
+    const originalDecode = Message.decode;
 
     Message.decode = function decode(reader, length) {
         let raw;
@@ -105,181 +205,247 @@ function installSoundStickerSupport(proto, logger) {
         if (reader instanceof Uint8Array) {
             raw = reader;
 
-        } else if (reader && reader.buf) {
+        } else if (reader?.buf) {
             const end = length === undefined
                 ? reader.len
                 : reader.pos + length;
 
-            raw = reader.buf.subarray(reader.pos, end);
+            raw = reader.buf.subarray(
+                reader.pos,
+                end
+            );
         }
 
-        const msg = originalDecode(reader, length);
+        const message = originalDecode.call(
+            Message,
+            reader,
+            length
+        );
 
-        if (!raw || !isEmpty(msg)) {
-            return msg;
+        if (!raw || message.stickerMessage) {
+            return message;
         }
 
         try {
-            const wrapper = findField(raw, SOUND_STICKER_FIELD);
-            if (!wrapper) return msg;
+            const wrapper = findLengthField(
+                raw,
+                SOUND_STICKER_FIELD
+            );
 
-            const innerBytes = findField(
+            if (!wrapper) {
+                return message;
+            }
+
+            const innerBytes = findLengthField(
                 wrapper,
                 FUTURE_PROOF_MESSAGE_FIELD
             );
 
-            if (!innerBytes) return msg;
-
-            const inner = originalDecode(innerBytes);
-
-            if (inner.stickerMessage) {
-                const stickerBytes = findField(
-                    innerBytes,
-                    STICKER_FIELD
-                );
-
-                const audioBytes = stickerBytes &&
-                    findField(stickerBytes, STICKER_AUDIO_FIELD);
-
-                if (audioBytes) {
-                    inner.stickerMessage.audioMessage =
-                        AudioMessage.decode(audioBytes);
-                }
+            if (!innerBytes) {
+                return message;
             }
 
-            for (const k of Object.keys(inner)) {
-                if (inner[k] != null && msg[k] == null) {
-                    msg[k] = inner[k];
-                }
+            const stickerBytes = findLengthField(
+                innerBytes,
+                STICKER_FIELD
+            );
+
+            if (!stickerBytes) {
+                return message;
             }
 
-        } catch (e) {
+            const audioBytes = findLengthField(
+                stickerBytes,
+                STICKER_AUDIO_FIELD
+            );
+
+            const sticker = proto.Message.StickerMessage
+                .decode(stickerBytes);
+
+            if (audioBytes) {
+                sticker.audioMessage =
+                    proto.Message.AudioMessage.decode(
+                        audioBytes
+                    );
+            }
+
+            message.stickerMessage = sticker;
+
+        } catch (error) {
             logger?.warn?.(
-                `[soundSticker] No se pudo leer el sticker con sonido: ${e.message}`
+                '[soundSticker] Error leyendo sticker: ' +
+                error.message
             );
         }
 
-        return msg;
+        return message;
     };
 
-    installEncode(proto);
+    decoderInstalled = true;
 }
 
-const hasOwn = (o, k) =>
-    o != null &&
-    o[k] != null &&
-    Object.prototype.hasOwnProperty.call(o, k);
+function installSoundStickerSupport(proto, logger) {
+    if (!proto?.Message?.decode || !proto?.Message?.encode) {
+        throw new Error(
+            'No se encontró el protocolo protobuf de Baileys'
+        );
+    }
 
-function installEncode(proto) {
-    const { Message } = proto;
+    installSoundStickerEncoder(proto);
+    installSoundStickerDecoder(proto, logger);
+}
+
+async function createStreamingSidecar(
+    audio,
+    mediaKey,
+    fileEncSha256,
+    getMediaKeys
+) {
+    const keys = await getMediaKeys(
+        Buffer.from(mediaKey),
+        'audio'
+    );
 
     const {
-        StickerMessage,
-        AudioMessage,
-        FutureProofMessage
-    } = Message;
+        iv,
+        cipherKey,
+        macKey
+    } = keys;
 
-    if (!('audioMessage' in StickerMessage.prototype)) {
-        const encodeSticker = StickerMessage.encode.bind(StickerMessage);
-
-        StickerMessage.encode = function encode(m, w) {
-            w = encodeSticker(m, w);
-
-            if (hasOwn(m, 'premium')) {
-                w.uint32(STICKER_PREMIUM_FIELD * 8 + 0)
-                    .int32(m.premium);
-            }
-
-            if (hasOwn(m, 'audioMessage')) {
-                const audio = m.audioMessage;
-
-                AudioMessage.encode(
-                    audio,
-                    w.uint32(STICKER_AUDIO_FIELD * 8 + 2).fork()
-                );
-
-                if (audio.mediaKey && !hasOwn(audio, 'contextInfo')) {
-                    w.uint32(CONTEXT_INFO_FIELD * 8 + 2).fork()
-                        .uint32(MEDIA_DOMAIN_INFO_FIELD * 8 + 2).fork()
-                        .uint32(1 * 8 + 0)
-                        .int32(MEDIA_KEY_DOMAIN_E2EE_CHAT)
-                        .uint32(2 * 8 + 2)
-                        .bytes(audio.mediaKey)
-                        .ldelim()
-                        .ldelim();
-                }
-
-                w.ldelim();
-            }
-
-            return w;
-        };
+    if (!iv || !cipherKey || !macKey) {
+        throw new Error(
+            'No se pudieron derivar las claves del audio'
+        );
     }
 
-    if (!('audioStickerMessage' in Message.prototype)) {
-        const encodeMessage = Message.encode.bind(Message);
+    const cipher = createCipheriv(
+        'aes-256-cbc',
+        cipherKey,
+        iv
+    );
 
-        Message.encode = function encode(m, w) {
-            w = encodeMessage(m, w);
+    const encrypted = Buffer.concat([
+        cipher.update(audio),
+        cipher.final()
+    ]);
 
-            if (hasOwn(m, 'audioStickerMessage')) {
-                const field = w.uint32(
-                    SOUND_STICKER_FIELD * 8 + 2
-                );
+    const mac = createHmac('sha256', macKey)
+        .update(iv)
+        .update(encrypted)
+        .digest()
+        .subarray(0, 10);
 
-                if (m.audioStickerMessage instanceof Uint8Array) {
-                    field.bytes(m.audioStickerMessage);
-                } else {
-                    FutureProofMessage.encode(
-                        m.audioStickerMessage,
-                        field.fork()
-                    ).ldelim();
-                }
-            }
+    const calculatedHash = createHash('sha256')
+        .update(encrypted)
+        .update(mac)
+        .digest();
 
-            return w;
-        };
-    }
-}
+    const expectedHash = Buffer.from(fileEncSha256);
 
-function isAnimatedWebp(buf) {
-    return Buffer.isBuffer(buf) &&
-        buf.length > 16 &&
-        buf.toString('ascii', 8, 12) === 'WEBP' &&
-        buf.indexOf('ANIM', 12, 'ascii') !== -1;
-}
-
-let baileysPromise;
-
-const loadBaileys = () => {
-    if (!baileysPromise) {
-        baileysPromise = import('@whiskeysockets/baileys');
+    if (
+        calculatedHash.length !== expectedHash.length ||
+        !timingSafeEqual(calculatedHash, expectedHash)
+    ) {
+        throw new Error(
+            'La comprobación criptográfica del audio no coincide'
+        );
     }
 
-    return baileysPromise;
-};
+    const chunks = [];
 
+    for (
+        let start = 0;
+        start < encrypted.length;
+        start += SIDECAR_CHUNK_SIZE
+    ) {
+        const previous = start === 0
+            ? iv
+            : encrypted.subarray(start - 16, start);
+
+        const chunk = encrypted.subarray(
+            start,
+            start + SIDECAR_CHUNK_SIZE
+        );
+
+        const signature = createHmac(
+            'sha256',
+            macKey
+        )
+            .update(previous)
+            .update(chunk)
+            .digest()
+            .subarray(0, 10);
+
+        chunks.push(signature);
+    }
+
+    return Buffer.concat(chunks);
+        }
 async function sendSoundSticker(
     sock,
     jid,
-    { sticker, audio, seconds, waveform },
+    {
+        sticker,
+        audio,
+        seconds
+    },
     options = {}
 ) {
+    const baileys = await loadBaileys();
+
     const {
-        generateWAMessageContent,
+        getMediaKeys,
+        prepareWAMessageMedia,
         generateWAMessageFromContent,
-        prepareWAMessageMedia
-    } = await loadBaileys();
+        proto
+    } = baileys;
+
+    if (!sock.user?.id) {
+        throw new Error(
+            'WhatsApp todavía no está autenticado'
+        );
+    }
+
+    if (
+        !Buffer.isBuffer(sticker) ||
+        !Buffer.isBuffer(audio)
+    ) {
+        throw new Error(
+            'El sticker y el audio deben ser buffers válidos'
+        );
+    }
+
+    if (typeof getMediaKeys !== 'function') {
+        throw new Error(
+            'Esta versión de Baileys no exporta getMediaKeys'
+        );
+    }
 
     const upload = sock.waUploadToServer;
 
+    if (typeof upload !== 'function') {
+        throw new Error(
+            'Baileys no tiene disponible el servicio de subida'
+        );
+    }
+
+    const uploadOptions = {
+        upload,
+        mediaUploadTimeoutMs: 60000
+    };
+
     const [
-        stickerContent,
-        { audioMessage }
+        visual,
+        sound
     ] = await Promise.all([
-        generateWAMessageContent(
-            { sticker },
-            { upload }
+        prepareWAMessageMedia(
+            {
+                sticker,
+                isAnimated: true,
+                width: 512,
+                height: 512
+            },
+            uploadOptions
         ),
 
         prepareWAMessageMedia(
@@ -287,65 +453,89 @@ async function sendSoundSticker(
                 audio,
                 mimetype: 'audio/ogg; codecs=opus'
             },
-            { upload }
+            uploadOptions
         )
     ]);
 
-    if (seconds) {
-        audioMessage.seconds = Math.round(seconds);
+    if (!visual?.stickerMessage) {
+        throw new Error(
+            'No se pudo preparar la imagen WebP'
+        );
     }
 
-    if (waveform) {
-        audioMessage.waveform = waveform;
+    const audioMessage = sound?.audioMessage;
+
+    if (
+        !audioMessage?.mediaKey ||
+        !audioMessage?.fileEncSha256
+    ) {
+        throw new Error(
+            'Baileys no devolvió las claves del audio'
+        );
     }
 
-    const built = generateWAMessageFromContent(
+    audioMessage.streamingSidecar =
+        await createStreamingSidecar(
+            audio,
+            audioMessage.mediaKey,
+            audioMessage.fileEncSha256,
+            getMediaKeys
+        );
+
+    audioMessage.seconds = Math.max(
+        1,
+        Math.min(30, Math.ceil(seconds || 1))
+    );
+
+    const generated = generateWAMessageFromContent(
         jid,
-        stickerContent,
+        visual,
         {
-            userJid: sock.user?.id,
+            userJid: sock.user.id,
             quoted: options.quoted
         }
     );
 
-    const {
-        stickerMessage,
-        messageContextInfo
-    } = built.message;
+    const message = generated.message;
+
+    if (!message?.stickerMessage || !generated.key?.id) {
+        throw new Error(
+            'No se pudo construir el mensaje del sticker'
+        );
+    }
+
+    const stickerMessage = message.stickerMessage;
 
     stickerMessage.audioMessage = audioMessage;
-    stickerMessage.isAnimated = isAnimatedWebp(sticker);
+    stickerMessage.isAnimated = true;
     stickerMessage.stickerSentTs = Date.now();
     stickerMessage.isAvatar = false;
     stickerMessage.isAiSticker = false;
     stickerMessage.isLottie = false;
     stickerMessage.premium = 0;
 
-    const content = Object.create({ stickerMessage });
+    message[SOUND_STICKER_BYTES] =
+        buildSoundStickerWrapper(
+            proto,
+            stickerMessage,
+            audioMessage
+        );
 
-    content.audioStickerMessage = {
-        message: {
-            stickerMessage
-        }
-    };
-
-    if (messageContextInfo) {
-        content.messageContextInfo = messageContextInfo;
-    }
+    installSoundStickerEncoder(proto);
 
     await sock.relayMessage(
         jid,
-        content,
-        { messageId: built.key.id }
+        message,
+        {
+            messageId: generated.key.id
+        }
     );
 
-    built.message = { stickerMessage };
-
-    return built;
+    return generated;
 }
 
 module.exports = {
     installSoundStickerSupport,
     sendSoundSticker
 };
-      
+
