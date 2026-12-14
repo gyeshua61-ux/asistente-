@@ -3,6 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 
 const {
     Sticker,
@@ -11,31 +13,100 @@ const {
 
 const sharp = require('sharp');
 const ffmpeg = require('fluent-ffmpeg');
-const pino = require('pino');
+
+const execFileAsync = promisify(execFile);
 
 const {
-    downloadMediaMessage
-} = require('@whiskeysockets/baileys');
-
-const {
-    sendSoundSticker
+    sendSoundSticker,
+    addSoundStickerMetadata
 } = require('../utils/soundSticker');
 
-// Límite de duración del sticker con sonido.
+// LÍMITES
 const MAX_SOUND_STICKER_SECONDS = 30;
+const MAX_SOUND_MEDIA_BYTES = 950000;
+const MAX_INPUT_BYTES = 50 * 1024 * 1024;
 
-// Configuración de FFmpeg.
+const FFPROBE_PATH =
+    process.env.FFPROBE_PATH || 'ffprobe';
+
+let selectedFfmpegPath = null;
+
+// --------------------------------------------------
+// CONFIGURACIÓN DE FFMPEG
+// --------------------------------------------------
+
 try {
     const ffmpegPath = require('ffmpeg-static');
 
-    if (ffmpegPath && fs.existsSync(ffmpegPath)) {
+    if (
+        ffmpegPath &&
+        fs.existsSync(ffmpegPath)
+    ) {
         ffmpeg.setFfmpegPath(ffmpegPath);
+        selectedFfmpegPath = ffmpegPath;
     }
+
 } catch (error) {
     console.log(
-        'FFmpeg usará la instalación disponible en el sistema'
+        'FFmpeg utilizará la instalación del sistema'
     );
 }
+
+function getAvailableEncoders() {
+    return new Promise((resolve, reject) => {
+        ffmpeg.getAvailableEncoders(
+            (error, encoders) => {
+                if (error) {
+                    return reject(error);
+                }
+
+                resolve(encoders || {});
+            }
+        );
+    });
+}
+
+async function checkAnimatedWebpEncoder() {
+    let encoders = {};
+
+    try {
+        encoders = await getAvailableEncoders();
+
+        if (encoders.libwebp_anim) {
+            return true;
+        }
+
+    } catch (error) {
+        console.log(
+            'No se pudo comprobar el FFmpeg inicial:',
+            error.message
+        );
+    }
+
+    // Si ffmpeg-static no trae libwebp_anim,
+    // probar el FFmpeg del sistema instalado por Railway.
+    const fallbackPath =
+        process.env.FFMPEG_PATH || 'ffmpeg';
+
+    if (fallbackPath !== selectedFfmpegPath) {
+        ffmpeg.setFfmpegPath(fallbackPath);
+        selectedFfmpegPath = fallbackPath;
+    }
+
+    encoders = await getAvailableEncoders();
+
+    if (!encoders.libwebp_anim) {
+        throw new Error(
+            'FFmpeg no dispone del codificador libwebp_anim'
+        );
+    }
+
+    return true;
+}
+
+// --------------------------------------------------
+// ARCHIVOS TEMPORALES
+// --------------------------------------------------
 
 function getTempPath(extension) {
     return path.join(
@@ -46,30 +117,25 @@ function getTempPath(extension) {
     );
 }
 
-function checkAnimatedWebpEncoder() {
-    return new Promise((resolve, reject) => {
-        ffmpeg.getAvailableEncoders(
-            (error, encoders) => {
-                if (error) {
-                    return reject(error);
-                }
-
-                if (
-                    !encoders ||
-                    !encoders.libwebp_anim
-                ) {
-                    return reject(
-                        new Error(
-                            'FFmpeg no tiene el codificador libwebp_anim'
-                        )
-                    );
-                }
-
-                resolve(true);
+function removeTempFiles(files) {
+    for (const file of files) {
+        try {
+            if (file && fs.existsSync(file)) {
+                fs.unlinkSync(file);
             }
-        );
-    });
+
+        } catch (error) {
+            console.error(
+                'No se pudo eliminar temporal:',
+                error.message
+            );
+        }
+    }
 }
+
+// --------------------------------------------------
+// VALIDAR WEBP ANIMADO
+// --------------------------------------------------
 
 function inspectAnimatedWebp(buffer) {
     const result = {
@@ -124,6 +190,420 @@ function inspectAnimatedWebp(buffer) {
     return result;
 }
 
+// --------------------------------------------------
+// DESCARGAR MULTIMEDIA
+// --------------------------------------------------
+
+function getMediaDownloader(m) {
+    return async function download() {
+        // El mensaje citado ya tiene un descargador
+        // construido con la clave correcta en index.js.
+        if (
+            m.quoted &&
+            typeof m.quoted.download === 'function'
+        ) {
+            return await m.quoted.download();
+        }
+
+        // Para multimedia adjunta al mensaje actual.
+        if (typeof m.download === 'function') {
+            return await m.download();
+        }
+
+        throw new Error(
+            'No existe un descargador multimedia disponible'
+        );
+    };
+}
+
+// --------------------------------------------------
+// EJECUTAR FFMPEG CON TIEMPO LÍMITE
+// --------------------------------------------------
+
+function runFfmpeg(
+    command,
+    outputPath,
+    label,
+    timeoutMs = 60000
+) {
+    return new Promise((resolve, reject) => {
+        let settled = false;
+
+        const timer = setTimeout(() => {
+            if (settled) {
+                return;
+            }
+
+            settled = true;
+
+            try {
+                command.kill('SIGKILL');
+            } catch (error) {}
+
+            reject(
+                new Error(
+                    `FFmpeg superó el tiempo límite en ${label}`
+                )
+            );
+
+        }, timeoutMs);
+
+        function finish(callback, value) {
+            if (settled) {
+                return;
+            }
+
+            settled = true;
+            clearTimeout(timer);
+            callback(value);
+        }
+
+        command
+            .on('end', () => {
+                finish(resolve, true);
+            })
+            .on('error', error => {
+                console.error(
+                    `Error FFmpeg (${label}):`,
+                    error.message
+                );
+
+                finish(reject, error);
+            });
+
+        try {
+            command.save(outputPath);
+
+        } catch (error) {
+            finish(reject, error);
+        }
+    });
+}
+
+// --------------------------------------------------
+// INSPECCIÓN REAL DE VIDEO Y AUDIO
+// --------------------------------------------------
+
+async function probeMedia(filePath) {
+    const { stdout } = await execFileAsync(
+        FFPROBE_PATH,
+        [
+            '-v', 'error',
+            '-show_entries',
+            'format=duration:stream=codec_type,codec_name,sample_rate,channels,duration',
+            '-of', 'json',
+            filePath
+        ],
+        {
+            timeout: 20000,
+            maxBuffer: 1024 * 1024
+        }
+    );
+
+    const result = JSON.parse(stdout);
+
+    return {
+        format: result.format || {},
+        streams: Array.isArray(result.streams)
+            ? result.streams
+            : []
+    };
+}
+
+function getDuration(stream, format) {
+    const streamDuration = Number(
+        stream?.duration || 0
+    );
+
+    if (
+        Number.isFinite(streamDuration) &&
+        streamDuration > 0
+    ) {
+        return streamDuration;
+    }
+
+    const formatDuration = Number(
+        format?.duration || 0
+    );
+
+    return (
+        Number.isFinite(formatDuration) &&
+        formatDuration > 0
+    )
+        ? formatDuration
+        : 0;
+}
+// --------------------------------------------------
+// COMPROBAR ENCODERS NECESARIOS
+// --------------------------------------------------
+
+async function checkSoundEncoders() {
+    let encoders = {};
+
+    try {
+        encoders = await getAvailableEncoders();
+
+        if (
+            encoders.libwebp_anim &&
+            encoders.libopus
+        ) {
+            return true;
+        }
+
+    } catch (error) {
+        console.log(
+            'No se pudieron comprobar los encoders:',
+            error.message
+        );
+    }
+
+    const fallbackPath =
+        process.env.FFMPEG_PATH || 'ffmpeg';
+
+    if (fallbackPath !== selectedFfmpegPath) {
+        ffmpeg.setFfmpegPath(fallbackPath);
+        selectedFfmpegPath = fallbackPath;
+    }
+
+    encoders = await getAvailableEncoders();
+
+    if (!encoders.libwebp_anim) {
+        throw new Error(
+            'El FFmpeg disponible no tiene libwebp_anim'
+        );
+    }
+
+    if (!encoders.libopus) {
+        throw new Error(
+            'El FFmpeg disponible no tiene libopus'
+        );
+    }
+
+    return true;
+}
+
+// --------------------------------------------------
+// CONVERTIR AUDIO A OGG/OPUS
+// --------------------------------------------------
+
+async function createOpusAudio(
+    inputPath,
+    outputPath,
+    clipSeconds
+) {
+    const bitrates = [
+        '32k',
+        '24k',
+        '16k',
+        '12k'
+    ];
+
+    for (const bitrate of bitrates) {
+        removeTempFiles([outputPath]);
+
+        await runFfmpeg(
+            ffmpeg(inputPath)
+                .setStartTime(0)
+                .setDuration(clipSeconds)
+                .noVideo()
+                .outputOptions([
+                    '-y',
+                    '-map 0:a:0',
+                    '-vn',
+                    '-map_metadata -1',
+                    '-c:a libopus',
+                    `-b:a ${bitrate}`,
+                    '-vbr on',
+                    '-ac 1',
+                    '-ar 48000',
+                    '-application audio',
+                    '-f ogg'
+                ]),
+            outputPath,
+            'OGG/Opus',
+            60000
+        );
+
+        if (!fs.existsSync(outputPath)) {
+            throw new Error(
+                'FFmpeg no generó el archivo de audio'
+            );
+        }
+
+        const audioBuffer = fs.readFileSync(
+            outputPath
+        );
+
+        if (
+            audioBuffer.length < 1024 ||
+            audioBuffer.indexOf(
+                Buffer.from('OggS')
+            ) !== 0 ||
+            audioBuffer.indexOf(
+                Buffer.from('OpusHead')
+            ) < 0
+        ) {
+            throw new Error(
+                'El archivo generado no es OGG/Opus válido'
+            );
+        }
+
+        const audioInfo = await probeMedia(
+            outputPath
+        );
+
+        const audioStream = audioInfo.streams.find(
+            stream => stream.codec_type === 'audio'
+        );
+
+        if (
+            !audioStream ||
+            audioStream.codec_name !== 'opus' ||
+            Number(audioStream.sample_rate) !== 48000 ||
+            Number(audioStream.channels) !== 1
+        ) {
+            throw new Error(
+                'El audio no cumple el formato Opus mono de 48 kHz'
+            );
+        }
+
+        const actualDuration = getDuration(
+            audioStream,
+            audioInfo.format
+        );
+
+        if (actualDuration <= 0) {
+            throw new Error(
+                'No se pudo verificar la duración del audio'
+            );
+        }
+
+        if (audioBuffer.length <= MAX_SOUND_MEDIA_BYTES) {
+            return {
+                buffer: audioBuffer,
+                duration: actualDuration,
+                seconds: Math.max(
+                    1,
+                    Math.min(
+                        MAX_SOUND_STICKER_SECONDS,
+                        Math.ceil(actualDuration)
+                    )
+                )
+            };
+        }
+    }
+
+    throw new Error(
+        'El audio supera el límite de tamaño permitido'
+    );
+}
+
+// --------------------------------------------------
+// GENERAR WEBP ANIMADO CON LÍMITE DE TAMAÑO
+// --------------------------------------------------
+
+async function createAnimatedWebp(
+    inputPath,
+    outputPath,
+    clipSeconds,
+    audioBuffer
+) {
+    const profiles = [
+        { fps: 8, scale: 512, quality: 35 },
+        { fps: 7, scale: 512, quality: 28 },
+        { fps: 6, scale: 512, quality: 23 },
+        { fps: 5, scale: 448, quality: 20 },
+        { fps: 4, scale: 384, quality: 18 },
+        { fps: 3, scale: 320, quality: 16 }
+    ];
+
+    let lastSize = 0;
+
+    for (const profile of profiles) {
+        removeTempFiles([outputPath]);
+
+        const filters = [
+            `fps=${profile.fps}`,
+            `scale=${profile.scale}:${profile.scale}:force_original_aspect_ratio=decrease`,
+            'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000',
+            'setsar=1'
+        ];
+
+        await runFfmpeg(
+            ffmpeg(inputPath)
+                .setStartTime(0)
+                .setDuration(clipSeconds)
+                .videoFilters(filters)
+                .videoCodec('libwebp_anim')
+                .outputOptions([
+                    '-y',
+                    '-map 0:v:0',
+                    '-an',
+                    '-lossless 0',
+                    `-quality ${profile.quality}`,
+                    '-compression_level 6',
+                    '-preset picture',
+                    '-loop 0',
+                    '-vsync 0',
+                    '-f webp'
+                ]),
+            outputPath,
+            'WebP animado',
+            90000
+        );
+
+        if (!fs.existsSync(outputPath)) {
+            throw new Error(
+                'FFmpeg no generó el WebP animado'
+            );
+        }
+
+        const rawWebp = fs.readFileSync(
+            outputPath
+        );
+
+        // Vincular el audio mediante los metadatos EXIF.
+        const webpBuffer = addSoundStickerMetadata(
+            rawWebp,
+            audioBuffer
+        );
+
+        lastSize = webpBuffer.length;
+
+        const animation = inspectAnimatedWebp(
+            webpBuffer
+        );
+
+        if (!animation.valid) {
+            throw new Error(
+                'El WebP generado no contiene suficientes fotogramas'
+            );
+        }
+
+        if (
+            webpBuffer.length <= MAX_SOUND_MEDIA_BYTES
+        ) {
+            return {
+                buffer: webpBuffer,
+                frames: animation.frames,
+                size: webpBuffer.length,
+                profile
+            };
+        }
+
+        console.log(
+            `WebP de ${lastSize} bytes. Probando un perfil más ligero.`
+        );
+    }
+
+    throw new Error(
+        `No se pudo reducir el WebP por debajo de ${MAX_SOUND_MEDIA_BYTES} bytes. Tamaño final: ${lastSize}.`
+    );
+         }
+// --------------------------------------------------
+// IDENTIFICAR MULTIMEDIA DEL MENSAJE
+// --------------------------------------------------
+
 function getMessageVideo(m) {
     if (m.message?.videoMessage) {
         return m.message.videoMessage;
@@ -136,69 +616,30 @@ function getMessageVideo(m) {
     return null;
 }
 
-function getMediaDownloader(m, conn) {
-    return async function download() {
-        const messageToDownload = m.quoted
-            ? m.quoted.message
-            : m.message;
-
-        const messageKey = m.quoted?.key || m.key;
-
-        if (!messageToDownload || !messageKey) {
-            throw new Error(
-                'No se encontró el mensaje multimedia'
-            );
-        }
-
-        return downloadMediaMessage(
-            {
-                key: messageKey,
-                message: messageToDownload
-            },
-            'buffer',
-            {},
-            {
-                logger: pino({
-                    level: 'silent'
-                }),
-                reuploadRequest: conn.updateMediaMessage
-            }
+function validateInputBuffer(buffer) {
+    if (
+        !Buffer.isBuffer(buffer) ||
+        buffer.length === 0
+    ) {
+        throw new Error(
+            'El archivo multimedia está vacío'
         );
-    };
-}
-
-function runFfmpeg(command, outputPath, label) {
-    return new Promise((resolve, reject) => {
-        command
-            .on('end', resolve)
-            .on('error', error => {
-                console.error(
-                    `Error FFmpeg (${label}):`,
-                    error.message
-                );
-
-                reject(error);
-            })
-            .save(outputPath);
-    });
-}
-
-function removeTempFiles(files) {
-    for (const file of files) {
-        try {
-            if (fs.existsSync(file)) {
-                fs.unlinkSync(file);
-            }
-        } catch (error) {
-            console.error(
-                'No se pudo eliminar temporal:',
-                error.message
-            );
-        }
     }
+
+    if (buffer.length > MAX_INPUT_BYTES) {
+        throw new Error(
+            'El video supera el límite de procesamiento del bot'
+        );
+    }
+
+    return buffer;
 }
 
-let handler = async (
+// --------------------------------------------------
+// COMANDOS DE STICKERS
+// --------------------------------------------------
+
+const handler = async (
     m,
     {
         conn,
@@ -219,14 +660,11 @@ let handler = async (
         Boolean(m.message?.stickerMessage) ||
         m.quoted?.mtype === 'stickerMessage';
 
-    const downloadMedia = getMediaDownloader(
-        m,
-        conn
-    );
+    const downloadMedia = getMediaDownloader(m);
 
-    // -------------------------------------
+    // ----------------------------------------------
     // STICKER NORMAL: .s
-    // -------------------------------------
+    // ----------------------------------------------
 
     if (command === 's') {
         if (!isImage && !isVideo) {
@@ -236,13 +674,9 @@ let handler = async (
         }
 
         try {
-            const buffer = await downloadMedia();
-
-            if (!buffer?.length) {
-                throw new Error(
-                    'El archivo multimedia está vacío'
-                );
-            }
+            const buffer = validateInputBuffer(
+                await downloadMedia()
+            );
 
             const sticker = new Sticker(buffer, {
                 pack: 'Aura',
@@ -275,9 +709,9 @@ let handler = async (
         return;
     }
 
-    // -------------------------------------
+    // ----------------------------------------------
     // STICKER ANIMADO CON AUDIO: .s+a
-    // -------------------------------------
+    // ----------------------------------------------
 
     if (command === 's+a') {
         if (!isVideo) {
@@ -293,143 +727,120 @@ let handler = async (
         const tmpOgg = getTempPath('ogg');
 
         try {
-            await checkAnimatedWebpEncoder();
+            // Confirmar que el FFmpeg elegido puede
+            // codificar WebP animado y Opus.
+            await checkSoundEncoders();
 
-            const inputBuffer = await downloadMedia();
-
-            if (!inputBuffer?.length) {
-                throw new Error(
-                    'No se pudo descargar el video'
-                );
-            }
+            const inputBuffer = validateInputBuffer(
+                await downloadMedia()
+            );
 
             fs.writeFileSync(
                 tmpInput,
                 inputBuffer
             );
 
-            // Usa la duración real del mensaje cuando está disponible.
-            // Si no viene informada, FFmpeg procesa hasta 30 segundos
-            // o hasta que termine el video.
-            const reportedSeconds = Number(
-                videoInfo?.seconds || 0
+            // Inspeccionar la duración y las pistas reales.
+            const sourceInfo = await probeMedia(
+                tmpInput
             );
 
-            const clipSeconds =
-                reportedSeconds > 0
-                    ? Math.min(
-                        reportedSeconds,
-                        MAX_SOUND_STICKER_SECONDS
-                    )
-                    : MAX_SOUND_STICKER_SECONDS;
+            const videoStream = sourceInfo.streams.find(
+                stream => stream.codec_type === 'video'
+            );
 
-            if (clipSeconds <= 0) {
+            const audioStream = sourceInfo.streams.find(
+                stream => stream.codec_type === 'audio'
+            );
+
+            if (!videoStream) {
                 throw new Error(
-                    'La duración del video no es válida'
+                    'El archivo no contiene una pista de video'
+                );
+            }
+
+            if (!audioStream) {
+                return m.reply(
+                    'Ese video no contiene una pista de audio. No se puede crear un sticker con sonido.'
+                );
+            }
+
+            const videoDuration = getDuration(
+                videoStream,
+                sourceInfo.format
+            );
+
+            const audioDuration = getDuration(
+                audioStream,
+                sourceInfo.format
+            );
+
+            const validDurations = [
+                videoDuration,
+                audioDuration
+            ].filter(
+                duration =>
+                    Number.isFinite(duration) &&
+                    duration > 0
+            );
+
+            if (validDurations.length === 0) {
+                throw new Error(
+                    'No se pudo determinar la duración real del video'
+                );
+            }
+
+            // El límite se calcula con las pistas reales,
+            // no solamente con los metadatos de WhatsApp.
+            const sourceDuration = Math.min(
+                ...validDurations
+            );
+
+            const clipSeconds = Math.min(
+                sourceDuration,
+                MAX_SOUND_STICKER_SECONDS
+            );
+
+            if (clipSeconds < 0.25) {
+                throw new Error(
+                    'El video es demasiado corto para crear el sticker'
                 );
             }
 
             console.log(
-                `Procesando sticker con audio: ${clipSeconds} segundos`
+                `Procesando sticker con audio: ${clipSeconds.toFixed(2)} segundos`
             );
 
-            // 1. Generar WebP animado.
-            await runFfmpeg(
-                ffmpeg(tmpInput)
-                    .setStartTime(0)
-                    .setDuration(clipSeconds)
-                    .videoFilters([
-                        'fps=8',
-                        'scale=512:512:force_original_aspect_ratio=decrease',
-                        'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black',
-                        'setsar=1'
-                    ])
-                    .videoCodec('libwebp_anim')
-                    .outputOptions([
-                        '-map 0:v:0',
-                        '-an',
-                        '-lossless 0',
-                        '-quality 35',
-                        '-compression_level 6',
-                        '-preset picture',
-                        '-loop 0',
-                        '-vsync 0',
-                        '-f webp'
-                    ]),
-                tmpWebp,
-                'WebP'
-            );
-
-            // 2. Extraer audio en OGG/Opus.
-            // Si el video no tiene pista de audio, este paso falla.
-            await runFfmpeg(
-                ffmpeg(tmpInput)
-                    .setStartTime(0)
-                    .setDuration(clipSeconds)
-                    .noVideo()
-                    .outputOptions([
-                        '-map 0:a:0',
-                        '-vn',
-                        '-c:a libopus',
-                        '-b:a 32k',
-                        '-ac 1',
-                        '-ar 48000',
-                        '-application audio',
-                        '-map_metadata -1',
-                        '-f ogg'
-                    ]),
+            // 1. Crear audio OGG/Opus y validar su formato.
+            const audioResult = await createOpusAudio(
+                tmpInput,
                 tmpOgg,
-                'OGG/Opus'
+                clipSeconds
             );
 
-            // 3. Leer los archivos generados.
-            const webpBuffer = fs.readFileSync(
-                tmpWebp
+            // 2. Ajustar la duración visual al audio real.
+            const finalDuration = Math.min(
+                clipSeconds,
+                audioResult.duration
             );
 
-            const oggBuffer = fs.readFileSync(
-                tmpOgg
+            // 3. Generar WebP y reducir su peso si hace falta.
+            const webpResult = await createAnimatedWebp(
+                tmpInput,
+                tmpWebp,
+                finalDuration,
+                audioResult.buffer
             );
 
-            if (
-                webpBuffer.length < 100 ||
-                oggBuffer.length < 1024
-            ) {
-                throw new Error(
-                    'La conversión generó un archivo incompleto'
-                );
-            }
-
-            // 4. Validar que el WebP sea animado.
-            const animation = inspectAnimatedWebp(
-                webpBuffer
-            );
-
-            if (!animation.valid) {
-                throw new Error(
-                    `WebP inválido: ${animation.frames} fotogramas detectados`
-                );
-            }
-
-            // 5. Validar el contenedor Opus.
-            if (
-                oggBuffer.indexOf(
-                    Buffer.from('OpusHead')
-                ) < 0
-            ) {
-                throw new Error(
-                    'El video no contiene audio Opus válido'
-                );
-            }
-
-            // 6. Enviar con el protocolo de sticker con sonido.
+            // 4. Enviar el sticker mediante el protocolo
+            // de audioStickerMessage.
             await sendSoundSticker(
                 conn,
                 m.chat,
                 {
-                    sticker: webpBuffer,
-                    audio: oggBuffer,
-                    seconds: clipSeconds
+                    sticker: webpResult.buffer,
+                    audio: audioResult.buffer,
+                    seconds: audioResult.seconds
                 },
                 {
                     quoted: m
@@ -437,7 +848,7 @@ let handler = async (
             );
 
             console.log(
-                `Sticker con audio enviado. Duración solicitada: ${clipSeconds}s. Fotogramas: ${animation.frames}`
+                `Sticker con audio enviado. Duración: ${audioResult.seconds}s. WebP: ${webpResult.size} bytes. Audio: ${audioResult.buffer.length} bytes. Fotogramas: ${webpResult.frames}.`
             );
 
         } catch (error) {
@@ -447,7 +858,7 @@ let handler = async (
             );
 
             return m.reply(
-                'No se pudo crear el sticker con audio. Comprueba que el video tenga sonido y revisa los registros del bot.'
+                'No se pudo crear el sticker con audio. Comprueba que el video tenga sonido y que no supere los límites de procesamiento.'
             );
 
         } finally {
@@ -460,9 +871,9 @@ let handler = async (
 
         return;
     }
-        // -------------------------------------
+     // ----------------------------------------------
     // CONVERTIR STICKER A IMAGEN: .toimg
-    // -------------------------------------
+    // ----------------------------------------------
 
     if (command === 'toimg') {
         if (!isSticker) {
@@ -472,7 +883,9 @@ let handler = async (
         }
 
         try {
-            const buffer = await downloadMedia();
+            const buffer = validateInputBuffer(
+                await downloadMedia()
+            );
 
             const image = await sharp(buffer)
                 .png()
@@ -502,9 +915,9 @@ let handler = async (
         return;
     }
 
-    // -------------------------------------
+    // ----------------------------------------------
     // CONVERTIR STICKER A VIDEO: .tomp4
-    // -------------------------------------
+    // ----------------------------------------------
 
     if (command === 'tomp4') {
         if (!isSticker) {
@@ -517,7 +930,9 @@ let handler = async (
         const tmpOutput = getTempPath('mp4');
 
         try {
-            const buffer = await downloadMedia();
+            const buffer = validateInputBuffer(
+                await downloadMedia()
+            );
 
             fs.writeFileSync(
                 tmpInput,
@@ -526,13 +941,23 @@ let handler = async (
 
             await runFfmpeg(
                 ffmpeg(tmpInput)
+                    .videoCodec('libx264')
                     .outputOptions([
-                        '-movflags +faststart'
+                        '-y',
+                        '-movflags +faststart',
+                        '-pix_fmt yuv420p'
                     ])
                     .toFormat('mp4'),
                 tmpOutput,
-                'MP4'
+                'MP4',
+                60000
             );
+
+            if (!fs.existsSync(tmpOutput)) {
+                throw new Error(
+                    'FFmpeg no generó el archivo MP4'
+                );
+            }
 
             await conn.sendMessage(
                 m.chat,
@@ -564,9 +989,9 @@ let handler = async (
         return;
     }
 
-    // -------------------------------------
+    // ----------------------------------------------
     // RECORTAR VIDEO: .recortar
-    // -------------------------------------
+    // ----------------------------------------------
 
     if (command === 'recortar') {
         if (!isVideo) {
@@ -579,7 +1004,9 @@ let handler = async (
         const tmpOutput = getTempPath('mp4');
 
         try {
-            const buffer = await downloadMedia();
+            const buffer = validateInputBuffer(
+                await downloadMedia()
+            );
 
             fs.writeFileSync(
                 tmpInput,
@@ -593,12 +1020,20 @@ let handler = async (
                     )
                     .size('512x512')
                     .outputOptions([
+                        '-y',
                         '-movflags +faststart'
                     ])
                     .toFormat('mp4'),
                 tmpOutput,
-                'recorte'
+                'recorte',
+                60000
             );
+
+            if (!fs.existsSync(tmpOutput)) {
+                throw new Error(
+                    'FFmpeg no generó el video recortado'
+                );
+            }
 
             await conn.sendMessage(
                 m.chat,
@@ -631,7 +1066,9 @@ let handler = async (
     }
 };
 
+// COMANDOS
 handler.command = /^(s|s\+a|toimg|tomp4|recortar)$/i;
+
 handler.tags = ['stickers'];
 
-module.exports = handler;
+module.exports = handler;   
