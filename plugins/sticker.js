@@ -333,6 +333,7 @@ function getDuration(stream, format) {
         ? formatDuration
         : 0;
 }
+
 // --------------------------------------------------
 // COMPROBAR ENCODERS NECESARIOS
 // --------------------------------------------------
@@ -397,8 +398,7 @@ async function createOpusAudio(
         '16k',
         '12k'
     ];
-
-    for (const bitrate of bitrates) {
+        for (const bitrate of bitrates) {
         removeTempFiles([outputPath]);
 
         await runFfmpeg(
@@ -798,7 +798,7 @@ const handler = async (
 
             const clipSeconds = Math.min(
                 sourceDuration,
-                MAX_SOUND_STICKER_SECONDS
+                                MAX_SOUND_STICKER_SECONDS
             );
 
             if (clipSeconds < 0.25) {
@@ -1071,4 +1071,4 @@ handler.command = /^(s|s\+a|toimg|tomp4|recortar)$/i;
 
 handler.tags = ['stickers'];
 
-module.exports = handler;   
+module.exports = handler;
