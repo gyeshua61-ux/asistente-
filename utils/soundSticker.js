@@ -426,7 +426,6 @@ function readWebpChunks(webpBuffer) {
 
     return chunks;
 }
-
 function writeUInt24LE(buffer, offset, value) {
     buffer[offset] = value & 0xff;
     buffer[offset + 1] = (value >> 8) & 0xff;
@@ -491,6 +490,7 @@ function buildWhatsAppExif(audioBuffer) {
         jsonBytes
     ]);
 }
+
 function inferImageDimensionsFromChunks(chunks) {
     const vp8x = chunks.find(
         chunk => chunk.fourcc === 'VP8X'
