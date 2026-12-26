@@ -679,26 +679,69 @@ async function createStreamingSidecar(
     fileEncSha256,
     getMediaKeys
 ) {
+    if (typeof getMediaKeys !== 'function') {
+        throw new Error(
+            'Baileys no expone la función de derivación de claves multimedia'
+        );
+    }
+
+    const mediaKeyBuffer = Buffer.from(mediaKey);
+    if (mediaKeyBuffer.length !== 32) {
+        throw new Error(
+            'La clave multimedia del audio no tiene 32 bytes'
+        );
+    }
+
     const keys = await getMediaKeys(
-        Buffer.from(mediaKey),
+        mediaKeyBuffer,
         'audio'
     );
 
-    const {
-        iv,
-        cipherKey,
-        macKey
-    } = keys;
+    if (!keys || typeof keys !== 'object') {
+        throw new Error(
+            'Baileys no devolvió el conjunto de claves del audio'
+        );
+    }
+
+    // Baileys puede entregar Uint8Array en lugar de Buffer.
+    // Normalizar antes de validar y usar las claves criptográficas.
+    const normalizeKey = (value, name) => {
+        if (
+            !Buffer.isBuffer(value) &&
+            !(value instanceof Uint8Array)
+        ) {
+            throw new Error(
+                `Baileys devolvió una clave de audio inválida: ${name}`
+            );
+        }
+
+        return Buffer.from(value);
+    };
+
+    const iv = normalizeKey(keys.iv, 'iv');
+    const cipherKey = normalizeKey(keys.cipherKey, 'cipherKey');
+    const macKey = normalizeKey(keys.macKey, 'macKey');
 
     if (
-        !Buffer.isBuffer(iv) ||
-        !Buffer.isBuffer(cipherKey) ||
-        !Buffer.isBuffer(macKey) ||
         iv.length !== 16 ||
-        cipherKey.length !== 32
+        cipherKey.length !== 32 ||
+        macKey.length !== 32
     ) {
         throw new Error(
-            'No se pudieron derivar las claves del audio'
+            'Baileys devolvió claves de audio con longitudes inválidas ' +
+            `(iv=${iv.length}, cipherKey=${cipherKey.length}, macKey=${macKey.length})`
+        );
+    }
+
+    const audioBuffer = Buffer.isBuffer(audio)
+        ? audio
+        : Buffer.from(audio);
+
+    const expectedHash = Buffer.from(fileEncSha256);
+
+    if (!audioBuffer.length || expectedHash.length !== 32) {
+        throw new Error(
+            'El audio o su hash cifrado no tienen un formato válido'
         );
     }
 
@@ -709,7 +752,7 @@ async function createStreamingSidecar(
     );
 
     const encrypted = Buffer.concat([
-        cipher.update(audio),
+        cipher.update(audioBuffer),
         cipher.final()
     ]);
 
@@ -728,10 +771,6 @@ async function createStreamingSidecar(
         .update(encrypted)
         .update(mac)
         .digest();
-
-    const expectedHash = Buffer.from(
-        fileEncSha256
-    );
 
     if (
         calculatedHash.length !== expectedHash.length ||
@@ -759,8 +798,7 @@ async function createStreamingSidecar(
                 start - 16,
                 start
             );
-
-        const chunk = encrypted.subarray(
+                const chunk = encrypted.subarray(
             start,
             start + SIDECAR_CHUNK_SIZE
         );
@@ -779,6 +817,7 @@ async function createStreamingSidecar(
 
     return Buffer.concat(chunks);
 }
+
 // --------------------------------------------------
 // ENVÍO DEL STICKER CON AUDIO
 // --------------------------------------------------
