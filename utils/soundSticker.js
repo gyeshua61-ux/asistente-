@@ -14,6 +14,7 @@ const STICKER_PREMIUM_FIELD = 24;
 const STICKER_EMOJIS_FIELD = 25;
 const STICKER_AUDIO_FIELD = 26;
 
+const MAX_SOUND_STICKER_SECONDS = 28;
 const SIDECAR_CHUNK_SIZE = 64 * 1024;
 
 const SOUND_STICKER_BYTES = Symbol.for(
@@ -424,8 +425,13 @@ function readWebpChunks(webpBuffer) {
         offset = end + (size & 1);
     }
 
+    if (offset !== buffer.length) {
+        throw new Error('Estructura WebP incompleta');
+    }
+
     return chunks;
 }
+
 function writeUInt24LE(buffer, offset, value) {
     buffer[offset] = value & 0xff;
     buffer[offset + 1] = (value >> 8) & 0xff;
@@ -439,7 +445,6 @@ function readUInt24LE(buffer, offset) {
         (buffer[offset + 2] << 16)
     );
 }
-
 function buildWhatsAppExif(audioBuffer) {
     const packHash = createHash('sha256')
         .update('aura-sound-stickers')
@@ -685,7 +690,13 @@ async function createStreamingSidecar(
         macKey
     } = keys;
 
-    if (!iv || !cipherKey || !macKey) {
+    if (
+        !Buffer.isBuffer(iv) ||
+        !Buffer.isBuffer(cipherKey) ||
+        !Buffer.isBuffer(macKey) ||
+        iv.length !== 16 ||
+        cipherKey.length !== 32
+    ) {
         throw new Error(
             'No se pudieron derivar las claves del audio'
         );
@@ -798,6 +809,15 @@ async function sendSoundSticker(
     }
 
     if (
+        typeof jid !== 'string' ||
+        !jid.trim()
+    ) {
+        throw new Error(
+            'El destinatario del sticker no es válido'
+        );
+    }
+
+    if (
         !Buffer.isBuffer(sticker) ||
         !Buffer.isBuffer(audio) ||
         !sticker.length ||
@@ -808,15 +828,52 @@ async function sendSoundSticker(
         );
     }
 
-    if (typeof getMediaKeys !== 'function') {
+    const requestedSeconds = Number(seconds);
+
+    if (
+        !Number.isFinite(requestedSeconds) ||
+        requestedSeconds <= 0
+    ) {
         throw new Error(
-            'Esta versión de Baileys no exporta getMediaKeys'
+            'La duración del audio no es válida'
+        );
+    }
+
+    if (requestedSeconds > MAX_SOUND_STICKER_SECONDS) {
+        throw new Error(
+            `El audio no puede superar ${MAX_SOUND_STICKER_SECONDS} segundos`
+        );
+    }
+
+    if (
+        typeof getMediaKeys !== 'function' ||
+        typeof prepareWAMessageMedia !== 'function' ||
+        typeof generateWAMessageFromContent !== 'function'
+    ) {
+        throw new Error(
+            'La versión instalada de Baileys no ofrece las funciones necesarias'
+        );
+    }
+
+    if (
+        !proto?.Message?.encode ||
+        !proto?.Message?.StickerMessage ||
+        !proto?.Message?.AudioMessage
+    ) {
+        throw new Error(
+            'No está disponible el protocolo protobuf de Baileys'
         );
     }
 
     if (typeof sock.waUploadToServer !== 'function') {
         throw new Error(
             'Baileys no tiene disponible el servicio de subida'
+        );
+    }
+
+    if (typeof sock.relayMessage !== 'function') {
+        throw new Error(
+            'Baileys no tiene disponible el envío de mensajes'
         );
     }
 
@@ -887,8 +944,8 @@ async function sendSoundSticker(
     audioMessage.seconds = Math.max(
         1,
         Math.min(
-            30,
-            Math.ceil(Number(seconds) || 1)
+            MAX_SOUND_STICKER_SECONDS,
+            Math.ceil(requestedSeconds)
         )
     );
 
