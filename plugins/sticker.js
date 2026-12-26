@@ -22,7 +22,7 @@ const {
 } = require('../utils/soundSticker');
 
 // LÍMITES
-const MAX_SOUND_STICKER_SECONDS = 30;
+const MAX_SOUND_STICKER_SECONDS = 28;
 const MAX_SOUND_MEDIA_BYTES = 950000;
 const MAX_INPUT_BYTES = 50 * 1024 * 1024;
 
@@ -398,7 +398,8 @@ async function createOpusAudio(
         '16k',
         '12k'
     ];
-        for (const bitrate of bitrates) {
+
+    for (const bitrate of bitrates) {
         removeTempFiles([outputPath]);
 
         await runFfmpeg(
@@ -497,7 +498,6 @@ async function createOpusAudio(
         'El audio supera el límite de tamaño permitido'
     );
 }
-
 // --------------------------------------------------
 // GENERAR WEBP ANIMADO CON LÍMITE DE TAMAÑO
 // --------------------------------------------------
@@ -543,7 +543,9 @@ async function createAnimatedWebp(
                     `-quality ${profile.quality}`,
                     '-compression_level 6',
                     '-preset picture',
-                    '-loop 0',
+                    // Reproducir una sola vez para que la
+                    // animación no continúe tras terminar el audio.
+                    '-loop 1',
                     '-vsync 0',
                     '-f webp'
                 ]),
@@ -599,7 +601,8 @@ async function createAnimatedWebp(
     throw new Error(
         `No se pudo reducir el WebP por debajo de ${MAX_SOUND_MEDIA_BYTES} bytes. Tamaño final: ${lastSize}.`
     );
-         }
+}
+
 // --------------------------------------------------
 // IDENTIFICAR MULTIMEDIA DEL MENSAJE
 // --------------------------------------------------
@@ -798,7 +801,7 @@ const handler = async (
 
             const clipSeconds = Math.min(
                 sourceDuration,
-                                MAX_SOUND_STICKER_SECONDS
+                MAX_SOUND_STICKER_SECONDS
             );
 
             if (clipSeconds < 0.25) {
@@ -871,7 +874,7 @@ const handler = async (
 
         return;
     }
-     // ----------------------------------------------
+        // ----------------------------------------------
     // CONVERTIR STICKER A IMAGEN: .toimg
     // ----------------------------------------------
 
@@ -1016,7 +1019,7 @@ const handler = async (
             await runFfmpeg(
                 ffmpeg(tmpInput)
                     .videoFilters(
-                        'crop=min(iw\\,ih):min(iw\\,ih)'
+                        'crop=min(iw\\\\,ih):min(iw\\\\,ih)'
                     )
                     .size('512x512')
                     .outputOptions([
@@ -1066,7 +1069,10 @@ const handler = async (
     }
 };
 
+// --------------------------------------------------
 // COMANDOS
+// --------------------------------------------------
+
 handler.command = /^(s|s\+a|toimg|tomp4|recortar)$/i;
 
 handler.tags = ['stickers'];
