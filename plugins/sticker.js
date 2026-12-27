@@ -1019,7 +1019,7 @@ const handler = async (
             await runFfmpeg(
                 ffmpeg(tmpInput)
                     .videoFilters(
-                        'crop=min(iw\\\\,ih):min(iw\\\\,ih)'
+                                                'crop=min(iw\\,ih):min(iw\\,ih)'
                     )
                     .size('512x512')
                     .outputOptions([
