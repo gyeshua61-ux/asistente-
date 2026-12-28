@@ -1,10 +1,7 @@
 'use strict';
 
 const {
-    createCipheriv,
-    createHash,
-    createHmac,
-    timingSafeEqual
+    createHash
 } = require('crypto');
 
 const SOUND_STICKER_FIELD = 134;
@@ -302,8 +299,7 @@ function installSoundStickerDecoder(proto, logger) {
             if (!stickerBytes) {
                 return message;
             }
-
-            const audioBytes = findLengthField(
+                        const audioBytes = findLengthField(
                 stickerBytes,
                 STICKER_AUDIO_FIELD
             );
@@ -605,7 +601,7 @@ function injectWhatsAppExif(webpBuffer, audioBuffer) {
     const oldFlags = vp8xChunk
         ? vp8xChunk.data[0]
         : 0;
-
+    
     // Activar animación y metadatos EXIF.
     vp8x[0] =
         oldFlags |
@@ -669,145 +665,6 @@ function addSoundStickerMetadata(webpBuffer, audioBuffer) {
 }
 
 // --------------------------------------------------
-// STREAMING SIDECAR DEL AUDIO
-// --------------------------------------------------
-
-async function createStreamingSidecar(
-    audio,
-    mediaKey,
-    fileEncSha256,
-    getMediaKeys
-) {
-    if (typeof getMediaKeys !== 'function') {
-        throw new Error(
-            'Baileys no expone la función de derivación de claves multimedia'
-        );
-    }
-
-    const mediaKeyBuffer = Buffer.from(mediaKey);
-
-    if (mediaKeyBuffer.length !== 32) {
-        throw new Error(
-            'La clave multimedia del audio no tiene 32 bytes'
-        );
-    }
-
-    const keys = await getMediaKeys(
-        mediaKeyBuffer,
-        'audio'
-    );
-
-    if (!keys || typeof keys !== 'object') {
-        throw new Error(
-            'Baileys no devolvió el conjunto de claves del audio'
-        );
-    };
-
-    // Baileys puede entregar Uint8Array en lugar de Buffer.
-    const normalizeKey = (value, name) => {
-        if (
-            !Buffer.isBuffer(value) &&
-            !(value instanceof Uint8Array)
-        ) {
-            throw new Error(
-                `Baileys devolvió una clave de audio inválida: ${name}`
-            );
-        }
-
-        return Buffer.from(value);
-    };
-
-    const iv = normalizeKey(keys.iv, 'iv');
-    const cipherKey = normalizeKey(keys.cipherKey, 'cipherKey');
-    const macKey = normalizeKey(keys.macKey, 'macKey');
-
-    if (
-        iv.length !== 16 ||
-        cipherKey.length !== 32 ||
-        macKey.length !== 32
-    ) {
-        throw new Error(
-            'Baileys devolvió claves de audio con longitudes inválidas ' +
-            `(iv=${iv.length}, cipherKey=${cipherKey.length}, macKey=${macKey.length})`
-        );
-    }
-
-    const audioBuffer = Buffer.isBuffer(audio)
-        ? audio
-        : Buffer.from(audio);
-
-    const expectedHash = Buffer.from(fileEncSha256);
-
-    if (!audioBuffer.length || expectedHash.length !== 32) {
-        throw new Error(
-            'El audio o su hash cifrado no tienen un formato válido'
-        );
-    }
-
-    const cipher = createCipheriv(
-        'aes-256-cbc',
-        cipherKey,
-        iv
-    );
-
-    const encrypted = Buffer.concat([
-        cipher.update(audioBuffer),
-        cipher.final()
-    ]);
-
-    // MAC completo truncado a 10 bytes, como exige Baileys.
-    const mac = createHmac('sha256', macKey)
-        .update(iv)
-        .update(encrypted)
-        .digest()
-        .subarray(0, 10);
-
-    // Verificar que el contenido cifrado coincide con la subida.
-    const calculatedHash = createHash('sha256')
-        .update(encrypted)
-        .update(mac)
-        .digest();
-
-    if (
-        calculatedHash.length !== expectedHash.length ||
-        !timingSafeEqual(calculatedHash, expectedHash)
-    ) {
-        throw new Error(
-            'La comprobación criptográfica del audio no coincide'
-        );
-    }
-
-    // Baileys calcula cada entrada sobre 64 KiB más
-    // los 16 bytes siguientes de (IV || cifrado || MAC).
-    const encryptedFile = Buffer.concat([
-        iv,
-        encrypted,
-        mac
-    ]);
-
-    const chunks = [];
-
-    for (
-        let start = 0;
-        start < encryptedFile.length - 16;
-        start += SIDECAR_CHUNK_SIZE
-    ) {
-        const chunk = encryptedFile.subarray(
-            start,
-            start + SIDECAR_CHUNK_SIZE + 16
-        );
-
-        const signature = createHmac('sha256', macKey)
-            .update(chunk)
-            .digest()
-            .subarray(0, 10);
-
-        chunks.push(signature);
-    }
-
-    return Buffer.concat(chunks);
-}
-// --------------------------------------------------
 // ENVÍO DEL STICKER CON AUDIO
 // --------------------------------------------------
 
@@ -824,7 +681,6 @@ async function sendSoundSticker(
     const baileys = await loadBaileys();
 
     const {
-        getMediaKeys,
         prepareWAMessageMedia,
         generateWAMessageFromContent,
         proto
@@ -874,7 +730,6 @@ async function sendSoundSticker(
     }
 
     if (
-        typeof getMediaKeys !== 'function' ||
         typeof prepareWAMessageMedia !== 'function' ||
         typeof generateWAMessageFromContent !== 'function'
     ) {
@@ -930,7 +785,14 @@ async function sendSoundSticker(
             {
                 audio,
                 mimetype: 'audio/ogg; codecs=opus',
-                ptt: false
+                ptt: false,
+                seconds: Math.max(
+                    1,
+                    Math.min(
+                        MAX_SOUND_STICKER_SECONDS,
+                        Math.ceil(requestedSeconds)
+                    )
+                )
             },
             uploadOptions
         )
@@ -953,15 +815,16 @@ async function sendSoundSticker(
         );
     }
 
-    // Generar el streamingSidecar usando las mismas
-    // claves del audio que Baileys subió.
-    audioMessage.streamingSidecar =
-        await createStreamingSidecar(
-            audio,
-            audioMessage.mediaKey,
-            audioMessage.fileEncSha256,
-            getMediaKeys
+    // Conservar el streamingSidecar generado por Baileys
+    // durante la subida y el cifrado del audio.
+    if (
+        !audioMessage.streamingSidecar ||
+        !audioMessage.streamingSidecar.length
+    ) {
+        throw new Error(
+            'Baileys no generó el streamingSidecar del audio'
         );
+    }
 
     audioMessage.mimetype =
         'audio/ogg; codecs=opus';
