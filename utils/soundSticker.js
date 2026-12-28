@@ -1,4 +1,3 @@
-
 'use strict';
 
 const {
@@ -344,7 +343,7 @@ function installSoundStickerSupport(proto, logger) {
         !proto?.Message?.StickerMessage ||
         !proto?.Message?.AudioMessage
     ) {
-        throw new Error(
+              throw new Error(
             'No se encontró el protocolo protobuf necesario de Baileys'
         );
     }
@@ -399,7 +398,7 @@ function readWebpChunks(webpBuffer) {
     while (offset + 8 <= buffer.length) {
         const fourcc = buffer.toString(
             'ascii',
-            
+
             offset,
             offset + 4
         );
@@ -447,6 +446,7 @@ function readUInt24LE(buffer, offset) {
         (buffer[offset + 2] << 16)
     );
 }
+
 function buildWhatsAppExif(audioBuffer) {
     const packHash = createHash('sha256')
         .update('aura-sound-stickers')
@@ -466,9 +466,6 @@ function buildWhatsAppExif(audioBuffer) {
         'sticker-pack-name': 'Aura',
         'sticker-pack-publisher': 'Bot',
         emojis: ['🔊'],
-        'sound-sha256': createHash('sha256')
-            .update(audioBuffer)
-            .digest('base64')
     };
 
     const jsonBytes = Buffer.from(
@@ -704,7 +701,7 @@ async function createStreamingSidecar(
         throw new Error(
             'Baileys no devolvió el conjunto de claves del audio'
         );
-    }
+    };
 
     // Baileys puede entregar Uint8Array en lugar de Buffer.
     const normalizeKey = (value, name) => {
@@ -799,7 +796,7 @@ async function createStreamingSidecar(
             start,
             start + SIDECAR_CHUNK_SIZE + 16
         );
-        
+
         const signature = createHmac('sha256', macKey)
             .update(chunk)
             .digest()
