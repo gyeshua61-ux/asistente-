@@ -22,7 +22,7 @@ const {
 } = require('../utils/soundSticker');
 
 // LÍMITES
-const MAX_SOUND_STICKER_SECONDS = 28;
+const MAX_SOUND_STICKER_SECONDS = 31;
 const MAX_SOUND_MEDIA_BYTES = 950000;
 const MAX_INPUT_BYTES = 50 * 1024 * 1024;
 
