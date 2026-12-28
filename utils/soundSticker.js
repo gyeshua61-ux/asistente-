@@ -918,11 +918,10 @@ async function sendSoundSticker(
 
     installSoundStickerEncoder(proto);
 
-    const uploadOptions = {
+        const uploadOptions = {
         upload: sock.waUploadToServer,
-        mediaUploadTimeoutMs: 60000
+        mediaUploadTimeoutMs: 180000
     };
-
     // Subir las dos partes por separado.
     const [
         visual,
