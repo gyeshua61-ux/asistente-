@@ -1,7 +1,10 @@
 'use strict';
 
 const {
-    createHash
+    createCipheriv,
+    createHash,
+    createHmac,
+    timingSafeEqual
 } = require('crypto');
 
 const SOUND_STICKER_FIELD = 134;
@@ -299,7 +302,8 @@ function installSoundStickerDecoder(proto, logger) {
             if (!stickerBytes) {
                 return message;
             }
-                        const audioBytes = findLengthField(
+
+            const audioBytes = findLengthField(
                 stickerBytes,
                 STICKER_AUDIO_FIELD
             );
@@ -339,7 +343,7 @@ function installSoundStickerSupport(proto, logger) {
         !proto?.Message?.StickerMessage ||
         !proto?.Message?.AudioMessage
     ) {
-              throw new Error(
+        throw new Error(
             'No se encontró el protocolo protobuf necesario de Baileys'
         );
     }
@@ -394,7 +398,6 @@ function readWebpChunks(webpBuffer) {
     while (offset + 8 <= buffer.length) {
         const fourcc = buffer.toString(
             'ascii',
-
             offset,
             offset + 4
         );
@@ -442,7 +445,6 @@ function readUInt24LE(buffer, offset) {
         (buffer[offset + 2] << 16)
     );
 }
-
 function buildWhatsAppExif(audioBuffer) {
     const packHash = createHash('sha256')
         .update('aura-sound-stickers')
@@ -462,6 +464,9 @@ function buildWhatsAppExif(audioBuffer) {
         'sticker-pack-name': 'Aura',
         'sticker-pack-publisher': 'Bot',
         emojis: ['🔊'],
+        'sound-sha256': createHash('sha256')
+            .update(audioBuffer)
+            .digest('base64')
     };
 
     const jsonBytes = Buffer.from(
@@ -469,7 +474,6 @@ function buildWhatsAppExif(audioBuffer) {
         'utf8'
     );
 
-    // TIFF big-endian con tag 0x5741 (WA).
     const header = Buffer.alloc(26);
 
     header[0] = 0x4d;
@@ -584,12 +588,10 @@ function injectWhatsAppExif(webpBuffer, audioBuffer) {
         )
     );
 
-    // Conservar XMP si el archivo ya lo incluye.
     const xmpChunks = chunks.filter(
         chunk => chunk.fourcc === 'XMP '
     );
 
-    // No duplicar los bloques VP8X, EXIF o XMP.
     const remainingChunks = chunks.filter(
         chunk =>
             chunk.fourcc !== 'VP8X' &&
@@ -601,8 +603,7 @@ function injectWhatsAppExif(webpBuffer, audioBuffer) {
     const oldFlags = vp8xChunk
         ? vp8xChunk.data[0]
         : 0;
-    
-    // Activar animación y metadatos EXIF.
+
     vp8x[0] =
         oldFlags |
         0x02 |
@@ -646,7 +647,6 @@ function injectWhatsAppExif(webpBuffer, audioBuffer) {
     ]);
 }
 
-// FUNCIÓN PÚBLICA PARA AÑADIR LOS METADATOS.
 function addSoundStickerMetadata(webpBuffer, audioBuffer) {
     if (
         !Buffer.isBuffer(webpBuffer) ||
@@ -665,6 +665,146 @@ function addSoundStickerMetadata(webpBuffer, audioBuffer) {
 }
 
 // --------------------------------------------------
+// STREAMING SIDECAR DEL AUDIO
+// --------------------------------------------------
+
+async function createStreamingSidecar(
+    audio,
+    mediaKey,
+    fileEncSha256,
+    getMediaKeys
+) {
+    if (typeof getMediaKeys !== 'function') {
+        throw new Error(
+            'Baileys no expone la función de derivación de claves multimedia'
+        );
+    }
+
+    const mediaKeyBuffer = Buffer.from(mediaKey);
+
+    if (mediaKeyBuffer.length !== 32) {
+        throw new Error(
+            'La clave multimedia del audio no tiene 32 bytes'
+        );
+    }
+
+    const keys = await getMediaKeys(
+        mediaKeyBuffer,
+        'audio'
+    );
+
+    if (!keys || typeof keys !== 'object') {
+        throw new Error(
+            'Baileys no devolvió el conjunto de claves del audio'
+        );
+    }
+
+    const normalizeKey = (value, name) => {
+        if (
+            !Buffer.isBuffer(value) &&
+            !(value instanceof Uint8Array)
+        ) {
+            throw new Error(
+                `Baileys devolvió una clave de audio inválida: ${name}`
+            );
+        }
+
+        return Buffer.from(value);
+    };
+
+    const iv = normalizeKey(keys.iv, 'iv');
+    const cipherKey = normalizeKey(keys.cipherKey, 'cipherKey');
+    const macKey = normalizeKey(keys.macKey, 'macKey');
+
+    if (
+        iv.length !== 16 ||
+        cipherKey.length !== 32 ||
+        macKey.length !== 32
+    ) {
+        throw new Error(
+            'Baileys devolvió claves de audio con longitudes inválidas ' +
+            `(iv=${iv.length}, cipherKey=${cipherKey.length}, macKey=${macKey.length})`
+        );
+    }
+
+    const audioBuffer = Buffer.isBuffer(audio)
+        ? audio
+        : Buffer.from(audio);
+
+    const expectedHash = Buffer.from(fileEncSha256);
+
+    if (!audioBuffer.length || expectedHash.length !== 32) {
+        throw new Error(
+            'El audio o su hash cifrado no tienen un formato válido'
+        );
+    }
+
+    const cipher = createCipheriv(
+        'aes-256-cbc',
+        cipherKey,
+        iv
+    );
+
+    const encrypted = Buffer.concat([
+        cipher.update(audioBuffer),
+        cipher.final()
+    ]);
+
+    const mac = createHmac('sha256', macKey)
+        .update(iv)
+        .update(encrypted)
+        .digest()
+        .subarray(0, 10);
+
+    const calculatedHash = createHash('sha256')
+        .update(encrypted)
+        .update(mac)
+        .digest();
+
+    if (
+        calculatedHash.length !== expectedHash.length ||
+        !timingSafeEqual(calculatedHash, expectedHash)
+    ) {
+        throw new Error(
+            'La comprobación criptográfica del audio no coincide'
+        );
+    }
+
+    const encryptedFile = Buffer.concat([
+        iv,
+        encrypted,
+        mac
+    ]);
+
+    const chunks = [];
+
+    for (
+        let start = 0;
+        start < encryptedFile.length - 16;
+        start += SIDECAR_CHUNK_SIZE
+    ) {
+        const chunk = encryptedFile.subarray(
+            start,
+            start + SIDECAR_CHUNK_SIZE + 16
+        );
+
+        const signature = createHmac('sha256', macKey)
+            .update(chunk)
+            .digest()
+            .subarray(0, 10);
+
+        chunks.push(signature);
+    }
+
+    if (!chunks.length) {
+        throw new Error(
+            'No se pudieron calcular las entradas del streamingSidecar'
+        );
+    }
+
+    return Buffer.concat(chunks);
+}
+// --------------------------------------------------
 // ENVÍO DEL STICKER CON AUDIO
 // --------------------------------------------------
 
@@ -681,6 +821,7 @@ async function sendSoundSticker(
     const baileys = await loadBaileys();
 
     const {
+        getMediaKeys,
         prepareWAMessageMedia,
         generateWAMessageFromContent,
         proto
@@ -730,6 +871,7 @@ async function sendSoundSticker(
     }
 
     if (
+        typeof getMediaKeys !== 'function' ||
         typeof prepareWAMessageMedia !== 'function' ||
         typeof generateWAMessageFromContent !== 'function'
     ) {
@@ -762,11 +904,19 @@ async function sendSoundSticker(
 
     installSoundStickerEncoder(proto);
 
-        const uploadOptions = {
+    const uploadOptions = {
         upload: sock.waUploadToServer,
         mediaUploadTimeoutMs: 180000
     };
-    // Subir las dos partes por separado.
+
+    const audioSeconds = Math.max(
+        1,
+        Math.min(
+            MAX_SOUND_STICKER_SECONDS,
+            Math.ceil(requestedSeconds)
+        )
+    );
+
     const [
         visual,
         sound
@@ -786,13 +936,7 @@ async function sendSoundSticker(
                 audio,
                 mimetype: 'audio/ogg; codecs=opus',
                 ptt: false,
-                seconds: Math.max(
-                    1,
-                    Math.min(
-                        MAX_SOUND_STICKER_SECONDS,
-                        Math.ceil(requestedSeconds)
-                    )
-                )
+                seconds: audioSeconds
             },
             uploadOptions
         )
@@ -815,14 +959,20 @@ async function sendSoundSticker(
         );
     }
 
-    // Conservar el streamingSidecar generado por Baileys
-    // durante la subida y el cifrado del audio.
+    audioMessage.streamingSidecar =
+        await createStreamingSidecar(
+            audio,
+            audioMessage.mediaKey,
+            audioMessage.fileEncSha256,
+            getMediaKeys
+        );
+
     if (
-        !audioMessage.streamingSidecar ||
+        !Buffer.isBuffer(audioMessage.streamingSidecar) ||
         !audioMessage.streamingSidecar.length
     ) {
         throw new Error(
-            'Baileys no generó el streamingSidecar del audio'
+            'El streamingSidecar del audio quedó vacío'
         );
     }
 
@@ -830,14 +980,7 @@ async function sendSoundSticker(
         'audio/ogg; codecs=opus';
 
     audioMessage.ptt = false;
-
-    audioMessage.seconds = Math.max(
-        1,
-        Math.min(
-            MAX_SOUND_STICKER_SECONDS,
-            Math.ceil(requestedSeconds)
-        )
-    );
+    audioMessage.seconds = audioSeconds;
 
     const generated = generateWAMessageFromContent(
         jid,
@@ -861,7 +1004,6 @@ async function sendSoundSticker(
 
     const stickerMessage = message.stickerMessage;
 
-    // Propiedades que Baileys mantiene en el objeto.
     stickerMessage.audioMessage = audioMessage;
     stickerMessage.isAnimated = true;
     stickerMessage.stickerSentTs = Date.now();
@@ -871,8 +1013,6 @@ async function sendSoundSticker(
     stickerMessage.premium = 0;
     stickerMessage.emojis = '🔊';
 
-    // Los campos 134 → 1 → 26 → 26 se agregan
-    // únicamente al codificar este mensaje.
     message[SOUND_STICKER_BYTES] =
         buildSoundStickerWrapper(
             proto,
