@@ -224,7 +224,7 @@ function runFfmpeg(
     command,
     outputPath,
     label,
-    timeoutMs = 60000
+    timeoutMs = 180000
 ) {
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -421,8 +421,8 @@ async function createOpusAudio(
                     '-f ogg'
                 ]),
             outputPath,
-            'OGG/Opus',
-            60000
+                        'OGG/Opus',
+            180000
         );
 
         if (!fs.existsSync(outputPath)) {
@@ -550,8 +550,8 @@ async function createAnimatedWebp(
                     '-f webp'
                 ]),
             outputPath,
-            'WebP animado',
-            90000
+                        'WebP animado',
+            300000
         );
 
         if (!fs.existsSync(outputPath)) {
