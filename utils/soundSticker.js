@@ -1,3 +1,4 @@
+
 'use strict';
 
 const {
@@ -398,6 +399,7 @@ function readWebpChunks(webpBuffer) {
     while (offset + 8 <= buffer.length) {
         const fourcc = buffer.toString(
             'ascii',
+            
             offset,
             offset + 4
         );
@@ -686,6 +688,7 @@ async function createStreamingSidecar(
     }
 
     const mediaKeyBuffer = Buffer.from(mediaKey);
+
     if (mediaKeyBuffer.length !== 32) {
         throw new Error(
             'La clave multimedia del audio no tiene 32 bytes'
@@ -704,7 +707,6 @@ async function createStreamingSidecar(
     }
 
     // Baileys puede entregar Uint8Array en lugar de Buffer.
-    // Normalizar antes de validar y usar las claves criptográficas.
     const normalizeKey = (value, name) => {
         if (
             !Buffer.isBuffer(value) &&
@@ -756,17 +758,14 @@ async function createStreamingSidecar(
         cipher.final()
     ]);
 
-    // MAC del archivo cifrado.
-    const mac = createHmac(
-        'sha256',
-        macKey
-    )
+    // MAC completo truncado a 10 bytes, como exige Baileys.
+    const mac = createHmac('sha256', macKey)
         .update(iv)
         .update(encrypted)
         .digest()
         .subarray(0, 10);
 
-    // Verificar que la cifrada coincide con la subida por Baileys.
+    // Verificar que el contenido cifrado coincide con la subida.
     const calculatedHash = createHash('sha256')
         .update(encrypted)
         .update(mac)
@@ -774,40 +773,34 @@ async function createStreamingSidecar(
 
     if (
         calculatedHash.length !== expectedHash.length ||
-        !timingSafeEqual(
-            calculatedHash,
-            expectedHash
-        )
+        !timingSafeEqual(calculatedHash, expectedHash)
     ) {
         throw new Error(
             'La comprobación criptográfica del audio no coincide'
         );
     }
 
-    // HMAC de cada bloque de 64 KiB.
+    // Baileys calcula cada entrada sobre 64 KiB más
+    // los 16 bytes siguientes de (IV || cifrado || MAC).
+    const encryptedFile = Buffer.concat([
+        iv,
+        encrypted,
+        mac
+    ]);
+
     const chunks = [];
 
     for (
         let start = 0;
-        start < encrypted.length;
+        start < encryptedFile.length - 16;
         start += SIDECAR_CHUNK_SIZE
     ) {
-        const previous = start === 0
-            ? iv
-            : encrypted.subarray(
-                start - 16,
-                start
-            );
-                const chunk = encrypted.subarray(
+        const chunk = encryptedFile.subarray(
             start,
-            start + SIDECAR_CHUNK_SIZE
+            start + SIDECAR_CHUNK_SIZE + 16
         );
-
-        const signature = createHmac(
-            'sha256',
-            macKey
-        )
-            .update(previous)
+        
+        const signature = createHmac('sha256', macKey)
             .update(chunk)
             .digest()
             .subarray(0, 10);
@@ -817,7 +810,6 @@ async function createStreamingSidecar(
 
     return Buffer.concat(chunks);
 }
-
 // --------------------------------------------------
 // ENVÍO DEL STICKER CON AUDIO
 // --------------------------------------------------
